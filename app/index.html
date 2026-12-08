@@ -104,6 +104,33 @@
   @media (max-width:760px) { .item { grid-template-columns:1fr; } .item .der { align-items:flex-start; text-align:left; grid-row:2; } }
   .fila-chk { display:flex; align-items:center; gap:8px; } .fila-chk input { width:auto; }
 
+  /* Indicadores */
+  .periodos { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .periodos button { border:1px solid #C9D3D6; background:#fff; color:var(--navy); border-radius:18px; padding:8px 12px; font-weight:600; cursor:pointer; min-height:40px; }
+  .periodos button.activa { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  @media (max-width:760px) { .kpis { grid-template-columns:1fr 1fr; } }
+  .kpi { background:#fff; border-radius:12px; padding:12px; box-shadow:0 1px 3px rgba(19,70,86,.06); }
+  .kpi .v { font-size:26px; font-weight:700; line-height:1.1; } .kpi .t { font-size:12px; color:var(--gris); font-weight:600; margin-top:2px; }
+  .kpi .s { font-size:12px; color:var(--gris); margin-top:6px; line-height:1.4; }
+  .kpi.alerta .v { color:var(--rojo); }
+  .panel { background:#fff; border-radius:12px; padding:12px; margin-top:10px; box-shadow:0 1px 3px rgba(19,70,86,.06); }
+  .panel h4 { margin:0 0 8px; font-size:14px; }
+  .barra-fila { display:grid; grid-template-columns:78px 1fr 92px; align-items:center; gap:8px; padding:5px 0; font-size:13px; }
+  .barra-fila .riel { background:#EEF2F3; border-radius:4px; height:14px; overflow:hidden; }
+  .barra-fila .llena { background:var(--cian); height:100%; border-radius:0 4px 4px 0; min-width:2px; }
+  .barra-fila .val { text-align:right; color:var(--navy); font-variant-numeric:tabular-nums; }
+  .desglose { display:flex; flex-wrap:wrap; gap:6px; }
+  .avisos { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .av { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; padding:3px 8px; border-radius:10px; white-space:nowrap; border:1px solid transparent; }
+  .av-ok { background:#E3F4EA; color:var(--verde); } .av-falta { background:#FDECEA; color:var(--rojo); border-color:#F3B7B0; }
+  .av-pend { background:#FFF4E0; color:var(--ambar); } .av-prog { background:#EEF2F3; color:var(--gris); } .av-na { background:#fff; color:var(--gris); border-color:#DDE3E5; }
+  .tabla-cump .fc { display:grid; grid-template-columns:1.4fr repeat(4, 1fr); gap:4px; padding:7px 0; border-top:1px solid #EEF2F3; font-size:13px; align-items:center; }
+  .tabla-cump .fc span:not(:first-child) { text-align:center; font-variant-numeric:tabular-nums; }
+  .tabla-cump .enc { border-top:0; font-size:11px; color:var(--gris); font-weight:600; }
+  .tabla-cump .ok { color:var(--verde); font-weight:700; } .tabla-cump .mal { color:var(--rojo); font-weight:700; }
+  .c-pend { background:#FFF4E0; color:var(--ambar); } .c-env { background:#E3F4EA; color:var(--verde); } .c-fallo { background:#FDECEA; color:var(--rojo); }
+
   /* Botón flotante */
   .fab { position:fixed; right:18px; bottom:calc(18px + env(safe-area-inset-bottom)); background:var(--cian); color:#fff; border:0;
          border-radius:28px; padding:14px 20px; font-weight:700; box-shadow:0 6px 18px rgba(12,30,62,.25); cursor:pointer; z-index:6; }
@@ -133,7 +160,7 @@
     .secciones { position:fixed; left:0; right:0; bottom:0; z-index:8; background:#fff; margin:0; max-width:none; gap:0;
                  padding:6px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
                  border-top:1px solid var(--linea); box-shadow:0 -2px 10px rgba(19,70,86,.08); overflow:visible; }
-    .secciones button { flex:1; border:0; border-radius:10px; min-height:50px; padding:4px 2px; font-size:12.5px; background:transparent; }
+    .secciones button { flex:1; border:0; border-radius:10px; min-height:50px; padding:4px 2px; font-size:12px; background:transparent; }
     .secciones button.activa { background:var(--cian); color:#fff; }
     .secciones .largo { display:none; }
     main { padding:12px 12px calc(150px + env(safe-area-inset-bottom)); }
@@ -191,6 +218,7 @@
       <button data-seccion="agenda" class="activa">1 · Agenda</button>
       <button data-seccion="trabajos">2 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
       <button data-seccion="insumos">3 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
+      <button data-seccion="indicadores">4 · Indicadores</button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -380,13 +408,63 @@ function linkWhats(num) {
   return `<a class="wa" href="https://wa.me/${intl}" target="_blank" rel="noopener" onclick="event.stopPropagation()">WhatsApp ${esc(d.slice(-10))}</a>`
 }
 
+// ---------- Avisos de ALEX: confirmación, 24 h y 2 h ----------
+// Margen antes de dar un aviso por "no registrado". Si Zapia manda el de 24 h a una hora fija la tarde anterior,
+// se ajusta aquí y nada más.
+const TOLERANCIA = { conf_min: 30, h24_antes_h: 20, h2_antes_min: 60 }
+const AV_TEXTO = { ok: '✓', falta: '✗ No registrado', pend: '… Por enviar', prog: 'Programado', na: 'No aplica', fallo: '✗ Falló' }
+
+/** Estado de los 3 avisos de una cita: ok | fallo | falta | pend | prog | na */
+function estadoAvisos(c, ahora = Date.now()) {
+  const ini = new Date(c.inicio).getTime(), creado = new Date(c.creado_en).getTime()
+  const sinNum = !c.whatsapp
+  // Confirmación inicial
+  let conf
+  const ci = c.confirmacion_inicial
+  if (ci === 'enviada') conf = { e: 'ok', en: c.confirmacion_inicial_en }
+  else if (ci === 'fallida') conf = { e: 'fallo', det: c.confirmacion_detalle }
+  else if (ci === 'sin_numero' || sinNum) conf = { e: 'na', det: 'Sin WhatsApp' }
+  else if (ci === 'pendiente') conf = { e: ahora - creado > TOLERANCIA.conf_min * 60000 ? 'falta' : 'pend' }
+  else conf = { e: 'na', det: 'Cita anterior al sistema' }
+  // Recordatorio por tipo
+  const rec = (en, res, horasAntes, margenMs) => {
+    if (res === 'enviado') return { e: 'ok', en }
+    if (res === 'fallido') return { e: 'fallo', en }
+    if (sinNum) return { e: 'na', det: 'Sin WhatsApp' }
+    const toca = ini - horasAntes * 3600000
+    if (creado > toca) return { e: 'na', det: `Se agendó con menos de ${horasAntes} h` }
+    if (ahora < toca) return { e: 'prog' }
+    return { e: ahora >= ini - margenMs ? 'falta' : 'pend' }
+  }
+  return {
+    conf,
+    h24: rec(c.aviso_24h_en, c.aviso_24h_resultado, 24, TOLERANCIA.h24_antes_h * 3600000),
+    h2: rec(c.aviso_2h_en, c.aviso_2h_resultado, 2, TOLERANCIA.h2_antes_min * 60000),
+  }
+}
+
+function filaAvisos(c) {
+  if (c.estado === 'cancelada') return ''
+  const a = estadoAvisos(c)
+  const chip = (nombre, s) => {
+    const clase = { ok: 'av-ok', fallo: 'av-falta', falta: 'av-falta', pend: 'av-pend', prog: 'av-prog', na: 'av-na' }[s.e]
+    const txt = s.e === 'ok' && s.en ? `✓ ${ymdDe(s.en) === hoyClinica() ? horaDe(s.en) : fechaHora(s.en)}` : AV_TEXTO[s.e]
+    return `<span class="av ${clase}" title="${esc(s.det || '')}">${nombre}: ${esc(txt)}</span>`
+  }
+  return `<div class="avisos">${chip('Confirmación', a.conf)}${chip('24 h', a.h24)}${chip('2 h', a.h2)}</div>`
+}
+
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
     <div><div class="pac">${esc(c.paciente)} ${c.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(c.tratamiento || 'Sin tratamiento anotado')}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin WhatsApp</span>'}</div></div>
-    <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${etiquetaRecordatorio(c)}${c.trabajos_sin_llegar > 0 && ACTIVAS.includes(c.estado) ? '<span class="eti t-alerta">Trabajo de lab sin llegar</span>' : ''}</div>
+    <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${c.trabajos_sin_llegar > 0 && ACTIVAS.includes(c.estado) ? '<span class="eti t-alerta">Trabajo de lab sin llegar</span>' : ''}</div>
+    ${filaAvisos(c)}
+    ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
+      <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
+      <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
     ${conAcciones && ACTIVAS.includes(c.estado) ? `<div class="acciones">
       ${c.estado !== 'confirmada' ? `<button class="btn ok" data-accion="confirmada" data-id="${esc(c.id)}" type="button">✓ Confirmó</button>` : ''}
       <button class="btn peligro" data-accion="cancelada" data-id="${esc(c.id)}" type="button">Canceló</button></div>` : ''}
@@ -398,8 +476,9 @@ async function pintar() {
   const cont = $('contenido')
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
-  $('navCerrados').classList.toggle('oculto', seccion === 'agenda')
-  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido' }[seccion]
+  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita' }[seccion]
+  $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
+  if (seccion === 'indicadores') { $('navFechas').classList.add('oculto'); await pintarIndicadores(); contarAlertas(); return }
   if (seccion !== 'agenda') { $('navFechas').classList.add('oculto'); await (seccion === 'trabajos' ? pintarTrabajos() : pintarInsumos()); contarAlertas(); return }
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
   $('navFechas').classList.toggle('oculto', vista === 'pendientes')
@@ -517,7 +596,7 @@ $('fCita').addEventListener('submit', async (e) => {
     else r = await sb.from('citas').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
     if (r.error) throw r.error
     if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar citas.')
-    cerrar(); toast(editando ? 'Cita actualizada' : 'Cita agendada')
+    cerrar(); toast(editando ? 'Cita actualizada' : (datos.whatsapp ? 'Cita agendada. ALEX le mandará la confirmación al paciente.' : 'Cita agendada sin WhatsApp: confirma por llamada.'))
     if (!editando) { fecha = ymd; if (vista === 'pendientes') vista = 'dia' }
     await pintar(); cargarPacientes()
   } catch (err) {
@@ -527,10 +606,11 @@ $('fCita').addEventListener('submit', async (e) => {
 
 async function cambiarEstado(id, estado) {
   const c = citasCache.find((x) => x.id === id)
+  if (estado === 'no_asistio' && !confirm(`¿${c?.paciente || 'El paciente'} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c?.paciente || 'este paciente'}?`)) return
   const { data, error } = await sb.from('citas').update({ estado }).eq('id', id).select('id')
   if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
-  toast(estado === 'confirmada' ? 'Marcada como confirmada' : 'Marcada como cancelada'); pintar()
+  toast({ confirmada: 'Marcada como confirmada', cancelada: 'Marcada como cancelada', asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió' }[estado]); pintar()
 }
 
 // ---------- Eventos ----------
@@ -545,6 +625,8 @@ $('contenido').addEventListener('click', (e) => {
   if (ip) { abrirPedido(pedCache.find((x) => x.id === ip.dataset.ped)); return }
   const acc = e.target.closest('[data-accion]')
   if (acc) { e.stopPropagation(); cambiarEstado(acc.dataset.id, acc.dataset.accion); return }
+  const per = e.target.closest('[data-periodo]')
+  if (per) { periodo = per.dataset.periodo; pintar(); return }
   const dia = e.target.closest('[data-dia]')
   if (dia) { fecha = dia.dataset.dia; vista = 'dia'; pintar(); return }
   const item = e.target.closest('[data-id]')
@@ -557,7 +639,7 @@ $('bAnt').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? -7 : -1
 $('bSig').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? 7 : 1); pintar() }
 $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
-$('bNueva').onclick = () => (seccion === 'agenda' ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : abrirPedido(null))
+$('bNueva').onclick = () => (['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : abrirPedido(null))
 $('bCerrar').onclick = cerrar
 const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto') }
 ;['velo', 'veloT', 'veloP'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
@@ -797,6 +879,94 @@ async function accionPedido(id, acc) {
   const { data, error } = await sb.from('pedidos_insumos').update(cambios).eq('id', id).select('id')
   if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
   toast({ pedir: 'Marcado como pedido', completo: 'Marcado como recibido', parcial: 'Marcado como incompleto' }[acc]); pintar()
+}
+
+// =====================================================================
+// 4 · Indicadores de productividad
+// =====================================================================
+let periodo = 'semana'
+const minutosHorario = (ymd) => (HORARIO[diaSemana(ymd)] || []).reduce((s, [a, b]) => s + aMin(b) - aMin(a), 0)
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
+
+function rangoPeriodo(p) {
+  const hoy = hoyClinica(), lunes = sumaDias(hoy, 1 - diaSemana(hoy))
+  const primeroMes = hoy.slice(0, 8) + '01'
+  const sigMes = (ymd) => { const [y, m] = ymd.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01` }
+  const antMes = (ymd) => { const [y, m] = ymd.split('-').map(Number); return m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01` }
+  if (p === 'semana') return { desde: lunes, hasta: sumaDias(lunes, 7), nombre: 'Esta semana' }
+  if (p === 'semana_ant') return { desde: sumaDias(lunes, -7), hasta: lunes, nombre: 'Semana pasada' }
+  if (p === 'mes') return { desde: primeroMes, hasta: sigMes(primeroMes), nombre: 'Este mes' }
+  return { desde: antMes(primeroMes), hasta: primeroMes, nombre: 'Mes pasado' }
+}
+
+async function pintarIndicadores() {
+  const cont = $('contenido')
+  const r = rangoPeriodo(periodo)
+  try {
+    const citas = await cargar(r.desde, r.hasta)
+    const ahora = Date.now()
+    const vivas = citas.filter((c) => c.estado !== 'cancelada')
+    const pasadas = vivas.filter((c) => new Date(c.inicio).getTime() < ahora)
+    const asistio = pasadas.filter((c) => c.estado === 'asistio').length
+    const noAsistio = pasadas.filter((c) => c.estado === 'no_asistio').length
+    const sinMarcar = pasadas.filter((c) => ACTIVAS.includes(c.estado)).length
+    const canceladas = citas.length - vivas.length
+    // Días del periodo con horario de atención
+    const dias = []; for (let d = r.desde; d < r.hasta; d = sumaDias(d, 1)) if (minutosHorario(d)) dias.push(d)
+    const capacidad = dias.reduce((s, d) => s + minutosHorario(d), 0)
+    const ocupados = vivas.reduce((s, c) => s + (c.duracion_min || 0), 0)
+    // Cumplimiento de ALEX: solo cuentan los avisos que ya tocaban (enviado, falló o no registrado)
+    const cump = { conf: {}, h24: {}, h2: {} }
+    for (const c of vivas) { const a = estadoAvisos(c); for (const k of ['conf', 'h24', 'h2']) cump[k][a[k].e] = (cump[k][a[k].e] || 0) + 1 }
+    const debidos = (k) => (cump[k].ok || 0) + (cump[k].fallo || 0) + (cump[k].falta || 0)
+    const totOk = ['conf', 'h24', 'h2'].reduce((s, k) => s + (cump[k].ok || 0), 0)
+    const totDeb = ['conf', 'h24', 'h2'].reduce((s, k) => s + debidos(k), 0)
+    const totFalta = ['conf', 'h24', 'h2'].reduce((s, k) => s + (cump[k].falta || 0) + (cump[k].fallo || 0), 0)
+    const deApp = citas.filter((c) => c.origen === 'app')
+    const confirmadas = vivas.filter((c) => c.confirmada_en || c.estado === 'confirmada').length
+    const hayPrueba = citas.some((c) => c.es_ficticia)
+
+    const porDia = dias.map((d) => {
+      const m = vivas.filter((c) => ymdDe(c.inicio) === d).reduce((s, c) => s + c.duracion_min, 0)
+      return { d, n: vivas.filter((c) => ymdDe(c.inicio) === d).length, p: pct(m, minutosHorario(d)) }
+    })
+    const filasDias = (periodo.startsWith('semana') ? porDia : porDia.filter((x) => x.n > 0))
+    const kpi = (v, t, s = '', alerta = false) => `<div class="kpi ${alerta ? 'alerta' : ''}"><div class="v">${v}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`
+
+    let trabAlert = 0, pedAlert = 0
+    try { trabAlert = (await cargarTrabajos(false)).filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length } catch {}
+    try { const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P); pedAlert = (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length } catch {}
+
+    cont.innerHTML = `
+      <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado']]
+        .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
+      ${hayPrueba ? '<div class="nota" style="margin-bottom:10px">Incluye citas de <b>PRUEBA</b>: estas cifras todavía no son del consultorio.</div>' : ''}
+      <div class="kpis">
+        ${kpi(pct(ocupados, capacidad) + '%', 'Ocupación de la agenda', `${Math.round(ocupados / 60)} h agendadas de ${Math.round(capacidad / 60)} h de horario`)}
+        ${kpi(vivas.length, 'Citas', `${canceladas} canceladas aparte`)}
+        ${kpi(pasadas.length ? pct(noAsistio, asistio + noAsistio) + '%' : '—', 'No asistieron', `${noAsistio} de ${asistio + noAsistio} marcadas`, noAsistio > 0)}
+        ${kpi(sinMarcar, 'Sin marcar asistencia', 'Citas pasadas sin "Asistió" o "No asistió"', sinMarcar > 0)}
+        ${kpi(totDeb ? pct(totOk, totDeb) + '%' : '—', 'Avisos de ALEX cumplidos', `${totOk} de ${totDeb} que ya tocaban${totFalta ? ` · ${totFalta} sin mandar o fallidos` : ''}`, totFalta > 0)}
+        ${kpi(pct(confirmadas, vivas.length) + '%', 'Confirmadas por el paciente', `${confirmadas} de ${vivas.length}`)}
+        ${kpi(trabAlert, 'Trabajos en riesgo o atrasados', 'Ver sección 2', trabAlert > 0)}
+        ${kpi(pedAlert, 'Pedidos atrasados o urgentes', 'Ver sección 3', pedAlert > 0)}
+      </div>
+      <div class="panel"><h4>Ocupación por día · ${esc(r.nombre.toLowerCase())}</h4>
+        ${filasDias.length ? filasDias.map((x) => `<div class="barra-fila" title="${x.n} citas · ${x.p}% del horario">
+          <div>${esc(fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
+          <div class="val">${x.p}% · ${x.n} cita${x.n === 1 ? '' : 's'}</div></div>`).join('') : '<div class="det" style="color:var(--gris)">Sin citas en este periodo.</div>'}
+      </div>
+      <div class="panel"><h4>¿ALEX mandó los avisos? · ${esc(r.nombre.toLowerCase())}</h4>
+        <div class="tabla-cump" role="table">
+          <div class="fc enc" role="row"><span>Aviso</span><span>Enviado</span><span>No registrado</span><span>Falló</span><span>Por enviar</span></div>
+          ${[['conf', 'Confirmación'], ['h24', '24 h antes'], ['h2', '2 h antes']].map(([k, n]) => `<div class="fc" role="row"><span><b>${n}</b></span>
+            <span class="${cump[k].ok ? 'ok' : ''}">${cump[k].ok || 0}</span><span class="${cump[k].falta ? 'mal' : ''}">${cump[k].falta || 0}</span>
+            <span class="${cump[k].fallo ? 'mal' : ''}">${cump[k].fallo || 0}</span><span>${(cump[k].pend || 0) + (cump[k].prog || 0)}</span></div>`).join('')}
+        </div>
+        <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">"No registrado" quiere decir que ya pasó la hora y ALEX no anotó el envío: revisar en WhatsApp si sí salió y, si no, mandarlo a mano. ${deApp.length} de ${citas.length} citas del periodo se capturaron en la app.</div>
+      </div>
+      <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
 
 // ---------- Contadores de las pestañas ----------
