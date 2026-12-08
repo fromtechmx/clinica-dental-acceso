@@ -215,6 +215,17 @@
   .acceso .logo { display:block; width:220px; max-width:80%; margin:0 auto 14px; }
   .acceso h1 { font-size:19px; margin:0 0 4px; } .acceso p { color:var(--gris); font-size:13px; margin:0 0 12px; }
   .acceso .btn { width:100%; margin-top:14px; padding:12px; }
+  .acceso .pin { position:absolute; opacity:0; pointer-events:none; width:1px; height:1px; }
+  .puntos { display:flex; justify-content:center; gap:12px; margin:8px 0 16px; }
+  .puntos i { width:16px; height:16px; border-radius:50%; border:2px solid var(--navy); display:inline-block; }
+  .puntos i.lleno { background:var(--navy); }
+  .puntos.mal { animation:sacude .3s; } @keyframes sacude { 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+  .teclado { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; max-width:270px; margin:0 auto; }
+  .teclado button { min-height:58px; font-size:24px; font-weight:600; border-radius:14px; border:1px solid #D5DEE0; background:#F7FAFA; color:var(--navy); cursor:pointer; }
+  .teclado button:active { background:var(--cian-claro); }
+  .teclado button.sec { font-size:15px; background:#fff; }
+  .teclado button:disabled { opacity:.4; }
+  .enlace { display:block; margin:16px auto 0; background:none; border:0; color:var(--cian); font-size:13px; text-decoration:underline; cursor:pointer; }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:90px; background:var(--navy); color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; z-index:20; }
 </style>
 </head>
@@ -225,13 +236,23 @@
   <form class="acceso" id="fAcceso">
     <img class="logo" src="logo-consultorio.png" alt="Alejandro Hernández · Ortodoncia y ortopedia dentofacial">
     <h1>Agenda del consultorio</h1>
-    <p>Entra con tu cuenta del consultorio.</p>
-    <label for="aEmail">Correo</label>
-    <input id="aEmail" type="email" autocomplete="username" required>
-    <label for="aPass" style="margin-top:10px">Contraseña</label>
-    <input id="aPass" type="password" autocomplete="current-password" required>
-    <button class="btn prim" type="submit">Entrar</button>
-    <div class="error" id="aError"></div>
+    <div id="modoPin">
+      <p>Escribe tu PIN de 6 dígitos.</p>
+      <input id="aPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="PIN de 6 dígitos">
+      <div class="puntos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="teclado" aria-hidden="true"></div>
+      <button class="enlace" type="button" id="bModoCorreo">Entrar con correo (administración)</button>
+    </div>
+    <div id="modoCorreo" class="oculto">
+      <p>Entra con tu correo y contraseña.</p>
+      <label for="aEmail">Correo</label>
+      <input id="aEmail" type="email" autocomplete="username">
+      <label for="aPass" style="margin-top:10px">Contraseña</label>
+      <input id="aPass" type="password" autocomplete="current-password">
+      <button class="btn prim" type="submit">Entrar</button>
+      <button class="enlace" type="button" id="bModoPin">Entrar con PIN</button>
+    </div>
+    <div class="error" id="aError" role="alert"></div>
     <div class="version" data-version></div>
   </form>
 </section>
@@ -386,7 +407,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.8.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.9.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1133,13 +1154,62 @@ async function entrar() {
   pintar(); cargarPacientes(); cargarCatalogos()
 }
 
+// ---------- Entrada con PIN ----------
+let pin = '', enviandoPin = false
+const teclado = $('modoPin').querySelector('.teclado')
+teclado.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Borrar', '0', '⌫']
+  .map((t) => `<button type="button" class="${t.length > 1 ? 'sec' : ''}" data-tecla="${t}" aria-label="${t === '⌫' ? 'Borrar uno' : t}">${t}</button>`).join('')
+function pintarPuntos() { $('modoPin').querySelectorAll('.puntos i').forEach((el, i) => el.classList.toggle('lleno', i < pin.length)) }
+function teclaPin(t) {
+  if (enviandoPin) return
+  if (t === 'Borrar') pin = ''
+  else if (t === '⌫') pin = pin.slice(0, -1)
+  else if (/^[0-9]$/.test(t) && pin.length < 6) pin += t
+  $('aError').textContent = ''; pintarPuntos()
+  if (pin.length === 6) entrarConPin()
+}
+async function entrarConPin() {
+  enviandoPin = true; teclado.querySelectorAll('button').forEach((b) => (b.disabled = true))
+  try {
+    const { data, error } = await sb.rpc('login_correo_pin', { p_pin: pin })
+    if (error) throw new Error('No se pudo revisar el PIN. Revisa tu internet.')
+    if (!data?.ok) {
+      throw new Error(data?.bloqueado ? `Demasiados intentos. Espera ${data.esperaMin} min y vuelve a intentar.` : 'PIN incorrecto.')
+    }
+    const r = await sb.auth.signInWithPassword({ email: data.email, password: pin })
+    if (r.error) throw new Error('No se pudo entrar. Intenta de nuevo.')
+    pin = ''; pintarPuntos(); entrar()
+  } catch (e) {
+    $('aError').textContent = e.message
+    const p = $('modoPin').querySelector('.puntos'); p.classList.remove('mal'); void p.offsetWidth; p.classList.add('mal')
+    pin = ''; pintarPuntos()
+  } finally { enviandoPin = false; teclado.querySelectorAll('button').forEach((b) => (b.disabled = false)) }
+}
+teclado.addEventListener('click', (e) => { const b = e.target.closest('[data-tecla]'); if (b) teclaPin(b.dataset.tecla) })
+document.addEventListener('keydown', (e) => {
+  if ($('vAcceso').classList.contains('oculto') || $('modoPin').classList.contains('oculto')) return
+  if (/^[0-9]$/.test(e.key)) teclaPin(e.key)
+  else if (e.key === 'Backspace') teclaPin('⌫')
+})
+$('bModoCorreo').onclick = () => { $('modoPin').classList.add('oculto'); $('modoCorreo').classList.remove('oculto'); $('aError').textContent = ''; $('aEmail').focus() }
+$('bModoPin').onclick = () => { $('modoCorreo').classList.add('oculto'); $('modoPin').classList.remove('oculto'); $('aError').textContent = '' }
+
 $('fAcceso').addEventListener('submit', async (e) => {
   e.preventDefault(); $('aError').textContent = ''
+  if ($('modoCorreo').classList.contains('oculto')) return
   const { error } = await sb.auth.signInWithPassword({ email: $('aEmail').value.trim(), password: $('aPass').value })
-  if (error) { $('aError').textContent = 'No se pudo entrar: ' + error.message; return }
+  if (error) { $('aError').textContent = 'No se pudo entrar: revisa correo y contraseña.'; return }
   entrar()
 })
 $('bSalir').onclick = async () => { await sb.auth.signOut(); location.reload() }
+
+// Se bloquea sola tras 30 min sin usarla (computadora compartida de recepción): se vuelve a entrar con el PIN.
+const BLOQUEO_MIN = 30
+let ultimoUso = Date.now()
+;['click', 'keydown', 'touchstart', 'scroll'].forEach((ev) => document.addEventListener(ev, () => { ultimoUso = Date.now() }, { passive: true }))
+setInterval(async () => {
+  if (!$('vApp').classList.contains('oculto') && Date.now() - ultimoUso > BLOQUEO_MIN * 60000) { await sb.auth.signOut(); location.reload() }
+}, 60000)
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
 setInterval(() => { if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
