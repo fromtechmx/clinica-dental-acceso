@@ -193,6 +193,13 @@
   .buscador { width:100%; margin:4px 0 10px; }
   .cand { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #EEF2F3; }
   .cand:first-of-type { border-top:0; }
+  .trat-checks { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; }
+  .trat-checks label { display:flex; align-items:center; gap:7px; margin:0; padding:7px 9px; border:1px solid var(--linea); border-radius:8px;
+    font-size:13px; font-weight:500; color:var(--navy); cursor:pointer; background:#fff; user-select:none; }
+  .trat-checks input { width:16px; height:16px; margin:0; flex:none; accent-color:var(--cian); }
+  .trat-checks label:has(input:checked) { border-color:var(--cian); background:#E8F6F9; font-weight:600; }
+  .trat-checks i { width:8px; height:8px; border-radius:2px; flex:none; margin-left:auto; }
+  @media (max-width:760px) { .trat-checks { grid-template-columns:1fr 1fr; } }
   .grupo-asis { border-top:1px solid #EEF2F3; padding:6px 0; }
   .grupo-asis summary { font-weight:700; font-size:13px; cursor:pointer; padding:4px 0; }
   .grupo-asis .num-g { display:inline-block; min-width:22px; text-align:center; border-radius:10px; padding:0 6px; font-size:12px; margin-left:4px; }
@@ -359,7 +366,9 @@
           <option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option>
           <option value="60">1 hora</option><option value="90">1 h 30 min</option><option value="120">2 horas</option>
         </select></div>
-      <div class="todo"><label for="cTrat">Tratamiento</label><input id="cTrat" list="lTrat" maxlength="120"></div>
+      <div class="todo"><label>Tratamiento <small style="font-weight:400;color:var(--gris)">(marca uno o varios)</small></label>
+        <div class="trat-checks" id="cTratChecks"></div>
+        <input id="cTratOtro" maxlength="80" placeholder="Otro tratamiento (opcional)" style="margin-top:6px"></div>
       <div class="todo" id="filaEstado"><label for="cEstado">Estado</label>
         <select id="cEstado">
           <option value="agendada">Agendada</option><option value="confirmada">Confirmada</option>
@@ -491,7 +500,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.14.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.14.1', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -508,7 +517,18 @@ const CATEGORIAS = [
   { k: 'valoracion', n: 'Valoración', c: '#A88A00', re: /valora|consulta|revisi[oó]n|diagn/i },
 ]
 const SIN_CAT = { k: 'otro', n: 'Otro / sin anotar', c: '#8A979C' }
-const categoria = (t) => CATEGORIAS.find((x) => x.re.test(t || '')) || SIN_CAT
+// Con varios tratamientos, el color de la cita sigue al primero de la lista
+const categoria = (t) => { const p = String(t || '').split(',')[0]; return CATEGORIAS.find((x) => x.re.test(p)) || SIN_CAT }
+const TRATAMIENTOS = ['Valoración', 'Limpieza dental', 'Resina', 'Extracción', 'Endodoncia', 'Blanqueamiento',
+  'Revisión de brackets', 'Colocación de brackets', 'Valoración de ortodoncia', 'Prótesis', 'Urgencia']
+function ponerTratamientos(valor) {
+  const partes = String(valor || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const conocidos = new Set(TRATAMIENTOS.map((t) => t.toLowerCase()))
+  $('cTratChecks').innerHTML = TRATAMIENTOS.map((t, i) => `<label><input type="checkbox" value="${esc(t)}" ${partes.some((p) => p.toLowerCase() === t.toLowerCase()) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')
+  $('cTratOtro').value = partes.filter((p) => !conocidos.has(p.toLowerCase())).join(', ')
+}
+const leerTratamientos = () => [...$('cTratChecks').querySelectorAll('input:checked')].map((c) => c.value)
+  .concat($('cTratOtro').value.trim() ? [$('cTratOtro').value.trim()] : []).join(', ').slice(0, 120) || null
 const aMin = (hhmm) => { const [a, b] = hhmm.split(':').map(Number); return a * 60 + b }
 const dentroDeHorario = (ymd, hhmm, dur) => (HORARIO[diaSemana(ymd)] || []).some(([a, b]) => aMin(hhmm) >= aMin(a) && aMin(hhmm) + dur <= aMin(b))
 
@@ -823,7 +843,7 @@ function abrir(cita) {
   $('cWhats').value = cita?.whatsapp || ''
   $('cDur').value = String(cita?.duracion_min || 45) // consulta estándar: 45 min
   if (![...$('cDur').options].some((o) => o.value === $('cDur').value)) $('cDur').insertAdjacentHTML('beforeend', `<option value="${cita.duracion_min}">${cita.duracion_min} min</option>`), ($('cDur').value = String(cita.duracion_min))
-  $('cTrat').value = cita?.tratamiento || ''
+  ponerTratamientos(cita?.tratamiento)
   $('cEstado').value = cita?.estado || 'agendada'
   $('cNotas').value = cita?.notas || ''
   $('cMeta').innerHTML = cita ? [
@@ -884,7 +904,7 @@ $('fCita').addEventListener('submit', async (e) => {
   }
   const datos = {
     inicio: isoDe(ymd, hhmm), duracion_min: dur, paciente: $('cPaciente').value.trim(),
-    whatsapp: whats ? whats.slice(-10) : null, tratamiento: $('cTrat').value.trim() || null, notas: $('cNotas').value.trim() || null,
+    whatsapp: whats ? whats.slice(-10) : null, tratamiento: leerTratamientos(), notas: $('cNotas').value.trim() || null,
   }
   $('bGuardar').disabled = true
   try {
