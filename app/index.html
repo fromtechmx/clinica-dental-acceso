@@ -88,7 +88,8 @@
   @media (max-width:760px) { .semana { grid-template-columns:1fr 1fr; } }
 
   /* Horario con espacios libres */
-  .leyenda { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:12px; color:var(--navy); margin:0 0 10px; }
+  .leyenda { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--navy); margin:0 0 6px; }
+  @media (max-width:760px) { .leyenda { font-size:11px; gap:3px 9px; } }
   .leyenda span { display:inline-flex; align-items:center; gap:5px; }
   .leyenda i { width:12px; height:12px; border-radius:3px; display:inline-block; }
   .leyenda i.libre { background:#fff; border:1.5px dashed #9AAEB4; }
@@ -104,6 +105,19 @@
   .bloque.libre:hover, .bloque.libre:active { background:#F1FAF4; border-color:var(--verde); }
   .bloque.pasado { background:repeating-linear-gradient(135deg, #F5F7F8 0 6px, #EDF1F2 6px 12px); border:0; color:#9AA6AA; cursor:default; font-weight:400; }
   .bloque b { font-weight:700; }
+  .leyenda-d { margin:0 0 4px; } .leyenda-d summary { font-size:12px; color:var(--cian); cursor:pointer; }
+  .leyenda-d .leyenda { margin-top:6px; }
+  @media (max-width:760px) {
+    .turnos-lado { gap:6px !important; }
+    .turnos-lado .turno { grid-template-columns:30px 1fr; }
+    .turnos-lado .reglas span { font-size:9.5px; right:3px; }
+    .turnos-lado .nombre-turno { margin-left:30px; font-size:11px; }
+    .turnos-lado .bloque { font-size:11.5px; padding:2px 4px; white-space:nowrap; text-overflow:ellipsis; }
+    .turnos-lado .bloque .eti.prueba { display:none; }
+    .turnos-lado .bloque.libre span { display:none; }
+  }
+  .turnos-lado { display:grid; grid-template-columns:repeat(var(--n, 2), minmax(0, 1fr)); gap:14px; align-items:start; }
+  .nombre-turno { font-size:12px; font-weight:700; color:var(--navy); margin:0 0 4px 46px; }
   .cierre { grid-column:2; font-size:11px; color:var(--gris); text-align:center; padding:4px 0 8px; }
   .fuera { font-size:12px; color:var(--ambar); margin:4px 0 8px; }
   .semana-h { display:grid; grid-template-columns:repeat(var(--cols, 6), minmax(0, 1fr)); gap:8px; }
@@ -426,7 +440,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.10.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.10.1', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -546,12 +560,15 @@ const minDelDia = (iso) => aMin(hhmmDe(iso))
 const DUR_ESTANDAR = 45
 
 function leyenda() {
-  return `<div class="leyenda">${[...CATEGORIAS, SIN_CAT].map((x) => `<span><i style="background:${x.c}"></i>${esc(x.n)}</span>`).join('')}
-    <span><i class="libre"></i>Libre: toca para agendar</span></div>`
+  const items = `${[...CATEGORIAS, SIN_CAT].map((x) => `<span><i style="background:${x.c}"></i>${esc(x.n)}</span>`).join('')}
+    <span><i class="libre"></i>Libre: toca para agendar</span>`
+  // En el teléfono la leyenda va plegada para dejar la pantalla al horario
+  return window.innerWidth <= 760 ? `<details class="leyenda-d"><summary>Colores por tratamiento</summary><div class="leyenda">${items}</div></details>`
+    : `<div class="leyenda">${items}</div>`
 }
 
 /** Horario de un día: citas en color por tratamiento y espacios libres en blanco. ppm = pixeles por minuto. */
-function horarioDia(ymd, citas, ppm) {
+function horarioDia(ymd, citas, ppm, lado = false) {
   const turnos = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [aMin(a), aMin(b)])
   const ocupan = citas.filter((c) => c.estado !== 'cancelada')
   const ahora = ymd === hoyClinica() ? minDelDia(new Date().toISOString()) : ymd < hoyClinica() ? 24 * 60 : -1
@@ -593,12 +610,31 @@ function horarioDia(ymd, citas, ppm) {
     }).join('')
     const marcas = []; for (let m = Math.ceil(a / 60) * 60; m <= b; m += 60) marcas.push(m)
     if (a % 60) marcas.unshift(a)
+    const angosto = window.innerWidth <= 760
+    const etiHora = (m) => (angosto ? hora12(m).replace(':00', '').replace(' a.m.', '').replace(' p.m.', '') : hora12(m).replace(':00', ''))
+    const nombreTurno = angosto ? (a < 12 * 60 ? 'Mañana' : 'Tarde') : `${a < 12 * 60 ? 'Mañana' : 'Tarde'} · ${hora12(a)} a ${hora12(b)}`
+    if (lado) return `<div><div class="nombre-turno">${nombreTurno}</div><div class="turno">
+      <div class="reglas" style="height:${alto}px">${marcas.map((m) => `<span style="top:${(m - a) * ppm}px">${etiHora(m)}</span>`).join('')}</div>
+      <div class="pista" style="height:${alto}px">${marcas.map((m) => `<div class="linea" style="top:${(m - a) * ppm}px"></div>`).join('')}${bloquesLibres.join('')}${bloquesCitas}</div>
+    </div></div>`
     return `<div class="turno">
       <div class="reglas" style="height:${alto}px">${marcas.map((m) => `<span style="top:${(m - a) * ppm}px">${hora12(m).replace(':00', '')}</span>`).join('')}</div>
       <div class="pista" style="height:${alto}px">${marcas.map((m) => `<div class="linea" style="top:${(m - a) * ppm}px"></div>`).join('')}${bloquesLibres.join('')}${bloquesCitas}</div>
     </div>${i < turnos.length - 1 ? `<div class="turno"><div></div><div class="cierre">Cerrado de ${hora12(b)} a ${hora12(turnos[i + 1][0])}</div></div>` : ''}`
   }).join('')
-  return { html, libres, fuera }
+  return { html: lado ? `<div class="turnos-lado" style="--n:${turnos.length}">${html}</div>` : html, libres, fuera }
+}
+
+/** Pixeles por minuto para que el horario quepa en lo que queda de pantalla (sin scroll), con un mínimo legible. */
+function ppmQueCabe(minutos, extra = 0) {
+  const arriba = $('contenido').getBoundingClientRect().top + window.scrollY
+  const abajo = window.innerWidth <= 760 ? 96 : 24          // menú inferior del teléfono
+  const disponible = window.innerHeight - arriba - abajo - extra
+  return Math.max(0.7, Math.min(1.6, disponible / Math.max(minutos, 60)))
+}
+const minutosTurnos = (ymd, lado) => {
+  const t = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => aMin(b) - aMin(a))
+  return t.length ? (lado ? Math.max(...t) : t.reduce((s, x) => s + x, 0)) : 60
 }
 
 const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
@@ -637,8 +673,10 @@ async function pintar() {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
       citasCache = await cargar(fecha, sumaDias(fecha, 1))
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada')
-      const ppm = window.innerWidth <= 760 ? 1.5 : 1.3
-      const hd = horarioDia(fecha, citasCache, ppm)
+      const lado = true                                           // mañana y tarde lado a lado: el día cabe en una pantalla
+      const turnosN = (HORARIO[diaSemana(fecha)] || []).length
+      const ppm = ppmQueCabe(minutosTurnos(fecha, lado), 70 + (lado ? 22 : (turnosN - 1) * 30))
+      const hd = horarioDia(fecha, citasCache, ppm, lado)
       cont.innerHTML = `${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
         ${avisoFuera(hd.fuera)}${hd.html}
         <div class="seccion">Detalle de las citas (${vis.length})</div>
@@ -650,7 +688,7 @@ async function pintar() {
       // Se atiende de lunes a sábado; el domingo solo aparece si tiene citas.
       const dias = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
       ;[6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
-      const ppm = window.innerWidth <= 760 ? 0.9 : 0.75
+      const ppm = window.innerWidth <= 760 ? 0.9 : ppmQueCabe(minutosTurnos(sumaDias(lunes, 0), false), 140)
       cont.innerHTML = `${leyenda()}<div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && c.estado !== 'cancelada')
         // En teléfono, los días que ya pasaron se muestran como lista corta para no hacer scroll de más
@@ -1264,6 +1302,7 @@ setInterval(async () => {
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
 setInterval(() => { if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+let tRedim; window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(() => { if (!$('vApp').classList.contains('oculto') && seccion === 'agenda') pintar() }, 300) })
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto')) pintar() })
 
 entrar()
