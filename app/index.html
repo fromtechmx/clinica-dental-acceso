@@ -85,6 +85,34 @@
   .mini b { display:block; }
   @media (max-width:760px) { .semana { grid-template-columns:1fr 1fr; } }
 
+  /* Horario con espacios libres */
+  .leyenda { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:12px; color:var(--navy); margin:0 0 10px; }
+  .leyenda span { display:inline-flex; align-items:center; gap:5px; }
+  .leyenda i { width:12px; height:12px; border-radius:3px; display:inline-block; }
+  .leyenda i.libre { background:#fff; border:1.5px dashed #9AAEB4; }
+  .turno { display:grid; grid-template-columns:46px 1fr; margin-bottom:4px; }
+  .turno .reglas { position:relative; }
+  .turno .reglas span { position:absolute; right:6px; font-size:10.5px; color:var(--gris); transform:translateY(-50%); white-space:nowrap; }
+  .turno .pista { position:relative; background:#fff; border-radius:8px; }
+  .turno .pista .linea { position:absolute; left:0; right:0; border-top:1px solid #EEF2F3; }
+  .bloque { position:absolute; left:2px; right:2px; border-radius:6px; padding:3px 7px; overflow:hidden; font-size:12px; line-height:1.25; cursor:pointer; color:var(--navy); }
+  .bloque.cita-b { border-left:4px solid var(--c); background:color-mix(in srgb, var(--c) 16%, #fff); box-shadow:0 0 0 2px #fff; }
+  .bloque.cita-b.no_asistio { opacity:.55; text-decoration:line-through; }
+  .bloque.libre { background:#fff; border:1.5px dashed #B7C6CA; color:var(--verde); font-weight:600; display:flex; align-items:center; gap:6px; }
+  .bloque.libre:hover, .bloque.libre:active { background:#F1FAF4; border-color:var(--verde); }
+  .bloque.pasado { background:repeating-linear-gradient(135deg, #F5F7F8 0 6px, #EDF1F2 6px 12px); border:0; color:#9AA6AA; cursor:default; font-weight:400; }
+  .bloque b { font-weight:700; }
+  .cierre { grid-column:2; font-size:11px; color:var(--gris); text-align:center; padding:4px 0 8px; }
+  .fuera { font-size:12px; color:var(--ambar); margin:4px 0 8px; }
+  .semana-h { display:grid; grid-template-columns:repeat(var(--cols, 6), minmax(0, 1fr)); gap:8px; }
+  .semana-h .dia { padding:6px; min-height:0; }
+  .semana-h .turno { grid-template-columns:1fr; } .semana-h .reglas { display:none; }
+  .semana-h .bloque { font-size:11px; padding:2px 5px; white-space:nowrap; text-overflow:ellipsis; }
+  .semana-h .bloque .eti.prueba, .semana-h .bloque div { display:none; }
+  .semana-h h3 .cuenta { text-transform:none; }
+  .resumen-libre { font-size:11.5px; color:var(--verde); font-weight:600; margin:-2px 0 6px; }
+  @media (max-width:760px) { .semana-h { grid-template-columns:1fr; } .semana-h .bloque { font-size:12.5px; } }
+
   /* Pendientes */
   .seccion { margin:16px 0 8px; font-weight:700; font-size:14px; display:flex; align-items:center; gap:8px; }
   .nota { background:#fff; border-radius:10px; padding:10px 12px; font-size:13px; color:var(--gris); line-height:1.5; }
@@ -358,6 +386,17 @@ const ACTIVAS = ['agendada', 'confirmada']
 // Horario del consultorio (memoria de Zapia, nov 2026): L–V 9:00–14:00 y 16:30–20:00; sábado 9:00–14:00.
 const HORARIO = { 1: [['09:00', '14:00'], ['16:30', '20:00']], 2: [['09:00', '14:00'], ['16:30', '20:00']], 3: [['09:00', '14:00'], ['16:30', '20:00']],
                   4: [['09:00', '14:00'], ['16:30', '20:00']], 5: [['09:00', '14:00'], ['16:30', '20:00']], 6: [['09:00', '14:00']] }
+// Tipos de tratamiento y su color (paleta validada para daltonismo; el bloque siempre lleva el texto del tratamiento).
+const CATEGORIAS = [
+  { k: 'limpieza', n: 'Limpieza', c: '#0088B8', re: /limpieza|profilax/i },
+  { k: 'cirugia', n: 'Extracción y urgencia', c: '#E06808', re: /extrac|cirug|urgen|muela del juicio/i },
+  { k: 'orto', n: 'Ortodoncia', c: '#882890', re: /orto|bracket|alinead|retenedor|aparato/i },
+  { k: 'operatoria', n: 'Resina y endodoncia', c: '#38A020', re: /resina|endodon|curaci|caries|obtura|nervio/i },
+  { k: 'estetica', n: 'Estética y prótesis', c: '#C2407A', re: /blanque|carilla|pr[oó]tesis|corona|puente|incrust/i },
+  { k: 'valoracion', n: 'Valoración', c: '#A88A00', re: /valora|consulta|revisi[oó]n|diagn/i },
+]
+const SIN_CAT = { k: 'otro', n: 'Otro / sin anotar', c: '#8A979C' }
+const categoria = (t) => CATEGORIAS.find((x) => x.re.test(t || '')) || SIN_CAT
 const aMin = (hhmm) => { const [a, b] = hhmm.split(':').map(Number); return a * 60 + b }
 const dentroDeHorario = (ymd, hhmm, dur) => (HORARIO[diaSemana(ymd)] || []).some(([a, b]) => aMin(hhmm) >= aMin(a) && aMin(hhmm) + dur <= aMin(b))
 
@@ -454,6 +493,69 @@ function filaAvisos(c) {
   return `<div class="avisos">${chip('Confirmación', a.conf)}${chip('24 h', a.h24)}${chip('2 h', a.h2)}</div>`
 }
 
+const deMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const hora12 = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, '0')}${h < 12 ? ' a.m.' : ' p.m.'}` }
+const minDelDia = (iso) => aMin(hhmmDe(iso))
+const DUR_ESTANDAR = 45
+
+function leyenda() {
+  return `<div class="leyenda">${[...CATEGORIAS, SIN_CAT].map((x) => `<span><i style="background:${x.c}"></i>${esc(x.n)}</span>`).join('')}
+    <span><i class="libre"></i>Libre: toca para agendar</span></div>`
+}
+
+/** Horario de un día: citas en color por tratamiento y espacios libres en blanco. ppm = pixeles por minuto. */
+function horarioDia(ymd, citas, ppm) {
+  const turnos = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [aMin(a), aMin(b)])
+  const ocupan = citas.filter((c) => c.estado !== 'cancelada')
+  const ahora = ymd === hoyClinica() ? minDelDia(new Date().toISOString()) : ymd < hoyClinica() ? 24 * 60 : -1
+  const fuera = ocupan.filter((c) => { const m = minDelDia(c.inicio); return !turnos.some(([a, b]) => m >= a && m < b) })
+  let libres = 0
+  if (!turnos.length) return { html: `<div class="vacio">Cerrado.${ocupan.length ? ' Hay citas agendadas este día:' : ''}</div>`, libres: 0, fuera }
+  const html = turnos.map(([a, b], i) => {
+    const alto = (b - a) * ppm
+    const mias = ocupan.filter((c) => { const m = minDelDia(c.inicio); return m < b && m + c.duracion_min > a })
+      .sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
+    // Carriles para citas que se enciman
+    const finCarril = []; const carril = new Map()
+    for (const c of mias) {
+      const m = minDelDia(c.inicio); let k = finCarril.findIndex((f) => f <= m)
+      if (k < 0) { k = finCarril.length; finCarril.push(0) }
+      finCarril[k] = m + c.duracion_min; carril.set(c.id, k)
+    }
+    const nCarriles = Math.max(1, finCarril.length)
+    // Espacios libres: huecos del turno sin cita, partidos en bloques de la consulta estándar
+    const ocup = mias.map((c) => [Math.max(a, minDelDia(c.inicio)), Math.min(b, minDelDia(c.inicio) + c.duracion_min)]).sort((x, y) => x[0] - y[0])
+    const huecos = []; let cur = a
+    for (const [s, e] of ocup) { if (s > cur) huecos.push([cur, s]); cur = Math.max(cur, e) }
+    if (cur < b) huecos.push([cur, b])
+    const bloquesLibres = []
+    for (const [s, e] of huecos) for (let m = s; m < e; m += DUR_ESTANDAR) {
+      const fin = Math.min(e, m + DUR_ESTANDAR); if (fin - m < 30) continue // menos de 30 min no alcanza para una cita
+      const pasado = m < ahora
+      if (!pasado) libres++
+      bloquesLibres.push(`<div class="bloque libre ${pasado ? 'pasado' : ''}" ${pasado ? '' : `data-libre="${ymd}|${deMin(m)}|${fin - m}" role="button" tabindex="0"`}
+        style="top:${(m - a) * ppm + 1}px;height:${(fin - m) * ppm - 2}px" title="${hora12(m)} – ${hora12(fin)}">${pasado ? '' : `+ ${hora12(m)}${(fin - m) * ppm > 34 ? ` <span style="font-weight:400;color:var(--gris)">· ${fin - m} min libres</span>` : ''}`}</div>`)
+    }
+    const bloquesCitas = mias.map((c) => {
+      const m = Math.max(a, minDelDia(c.inicio)), fin = Math.min(b, minDelDia(c.inicio) + c.duracion_min)
+      const cat = categoria(c.tratamiento), k = carril.get(c.id), ancho = 100 / nCarriles, h = (fin - m) * ppm - 2
+      return `<div class="bloque cita-b ${esc(c.estado)}" data-id="${esc(c.id)}" style="--c:${cat.c};top:${(m - a) * ppm + 1}px;height:${h}px;left:calc(${k * ancho}% + 2px);right:auto;width:calc(${ancho}% - 4px)"
+        title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · ${esc(c.tratamiento || cat.n)} · ${esc(ESTADOS[c.estado])}">
+        <b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}${c.estado === 'confirmada' ? ' ✓' : ''}${c.es_ficticia ? ' <span class="eti prueba">PRUEBA</span>' : ''}
+        ${h > 30 ? `<div>${esc(c.tratamiento || 'Sin tratamiento anotado')} · ${c.duracion_min} min</div>` : ''}</div>`
+    }).join('')
+    const marcas = []; for (let m = Math.ceil(a / 60) * 60; m <= b; m += 60) marcas.push(m)
+    if (a % 60) marcas.unshift(a)
+    return `<div class="turno">
+      <div class="reglas" style="height:${alto}px">${marcas.map((m) => `<span style="top:${(m - a) * ppm}px">${hora12(m).replace(':00', '')}</span>`).join('')}</div>
+      <div class="pista" style="height:${alto}px">${marcas.map((m) => `<div class="linea" style="top:${(m - a) * ppm}px"></div>`).join('')}${bloquesLibres.join('')}${bloquesCitas}</div>
+    </div>${i < turnos.length - 1 ? `<div class="turno"><div></div><div class="cierre">Cerrado de ${hora12(b)} a ${hora12(turnos[i + 1][0])}</div></div>` : ''}`
+  }).join('')
+  return { html, libres, fuera }
+}
+
+const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
+
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
@@ -488,8 +590,12 @@ async function pintar() {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
       citasCache = await cargar(fecha, sumaDias(fecha, 1))
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada')
-      cont.innerHTML = vis.length ? `<div class="lista">${vis.map((c) => tarjeta(c)).join('')}</div>`
-        : `<div class="vacio">No hay citas este día.</div>`
+      const ppm = window.innerWidth <= 760 ? 1.5 : 1.3
+      const hd = horarioDia(fecha, citasCache, ppm)
+      cont.innerHTML = `${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
+        ${avisoFuera(hd.fuera)}${hd.html}
+        <div class="seccion">Detalle de las citas (${vis.length})</div>
+        ${vis.length ? `<div class="lista">${vis.map((c) => tarjeta(c)).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
     } else if (vista === 'semana') {
       const lunes = sumaDias(fecha, 1 - diaSemana(fecha))
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
@@ -497,10 +603,15 @@ async function pintar() {
       // Se atiende de lunes a sábado; el domingo solo aparece si tiene citas.
       const dias = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
       ;[6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
-      cont.innerHTML = `<div class="semana" style="--cols:${dias.length}">${dias.map((d) => {
-        const del = citasCache.filter((c) => ymdDe(c.inicio) === d && (verCanc || c.estado !== 'cancelada'))
-        return `<div class="dia ${d === hoyClinica() ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))} · ${del.length}</h3>
-          ${del.map((c) => `<div class="mini ${esc(c.estado)}" data-id="${esc(c.id)}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('') || '<div class="det" style="font-size:12px;color:var(--gris)">—</div>'}</div>`
+      const ppm = window.innerWidth <= 760 ? 0.9 : 0.75
+      cont.innerHTML = `${leyenda()}<div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
+        const del = citasCache.filter((c) => ymdDe(c.inicio) === d && c.estado !== 'cancelada')
+        // En teléfono, los días que ya pasaron se muestran como lista corta para no hacer scroll de más
+        if (window.innerWidth <= 760 && d < hoyClinica()) return `<div class="dia"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'} · ya pasó</span></h3>
+          ${del.map((c) => `<div class="mini ${esc(c.estado)}" data-id="${esc(c.id)}" style="border-left:4px solid ${categoria(c.tratamiento).c}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('')}</div>`
+        const hd = horarioDia(d, del, ppm)
+        return `<div class="dia ${d === hoyClinica() ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'}</span></h3>
+          <div class="resumen-libre">${hd.libres} libre${hd.libres === 1 ? '' : 's'}</div>${avisoFuera(hd.fuera)}${hd.html}</div>`
       }).join('')}</div>`
     } else {
       const manana = sumaDias(hoyClinica(), 1)
@@ -625,6 +736,9 @@ $('contenido').addEventListener('click', (e) => {
   if (ip) { abrirPedido(pedCache.find((x) => x.id === ip.dataset.ped)); return }
   const acc = e.target.closest('[data-accion]')
   if (acc) { e.stopPropagation(); cambiarEstado(acc.dataset.id, acc.dataset.accion); return }
+  const lib = e.target.closest('[data-libre]')
+  if (lib) { const [d, hh, libresMin] = lib.dataset.libre.split('|'); abrir(null); $('cFecha').value = d; $('cHora').value = hh
+    if (Number(libresMin) < DUR_ESTANDAR) toast(`Ojo: en ese espacio solo hay ${libresMin} min libres`); return }
   const per = e.target.closest('[data-periodo]')
   if (per) { periodo = per.dataset.periodo; pintar(); return }
   const dia = e.target.closest('[data-dia]')
