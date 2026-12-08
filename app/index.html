@@ -440,7 +440,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.10.1', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.10.2', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -568,13 +568,15 @@ function leyenda() {
 }
 
 /** Horario de un día: citas en color por tratamiento y espacios libres en blanco. ppm = pixeles por minuto. */
-function horarioDia(ymd, citas, ppm, lado = false) {
-  const turnos = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [aMin(a), aMin(b)])
+function horarioDia(ymd, citas, ppm, lado = false, desde = 0) {
+  // desde: minuto del día a partir del cual se muestra (para ocultar lo que ya pasó). Se redondea a 15 min.
+  const corte = Math.floor(desde / 15) * 15
+  const turnos = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [Math.max(aMin(a), corte), aMin(b)]).filter(([a, b]) => b - a >= 30)
   const ocupan = citas.filter((c) => c.estado !== 'cancelada')
   const ahora = ymd === hoyClinica() ? minDelDia(new Date().toISOString()) : ymd < hoyClinica() ? 24 * 60 : -1
   const fuera = ocupan.filter((c) => { const m = minDelDia(c.inicio); return !turnos.some(([a, b]) => m >= a && m < b) })
   let libres = 0
-  if (!turnos.length) return { html: `<div class="vacio">Cerrado.${ocupan.length ? ' Hay citas agendadas este día:' : ''}</div>`, libres: 0, fuera }
+  if (!turnos.length) return { html: `<div class="vacio">${corte ? 'Ya terminó el horario de hoy.' : 'Cerrado.'}${ocupan.length && !corte ? ' Hay citas agendadas este día:' : ''}</div>`, libres: 0, fuera: corte ? [] : fuera }
   const html = turnos.map(([a, b], i) => {
     const alto = (b - a) * ppm
     const mias = ocupan.filter((c) => { const m = minDelDia(c.inicio); return m < b && m + c.duracion_min > a })
@@ -686,16 +688,28 @@ async function pintar() {
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
       citasCache = await cargar(lunes, sumaDias(lunes, 7))
       // Se atiende de lunes a sábado; el domingo solo aparece si tiene citas.
-      const dias = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
-      ;[6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
-      const ppm = window.innerWidth <= 760 ? 0.9 : ppmQueCabe(minutosTurnos(sumaDias(lunes, 0), false), 140)
-      cont.innerHTML = `${leyenda()}<div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
+      // Solo lunes a sábado, y solo lo que falta: los días que ya pasaron no se muestran y hoy empieza en la hora actual.
+      const hoy = hoyClinica()
+      const todos = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
+      const semanaPasada = todos.every((d) => d < hoy)
+      const dias = semanaPasada ? todos : todos.filter((d) => d >= hoy)
+      const domingo = sumaDias(lunes, 6)
+      const enDomingo = citasCache.filter((c) => ymdDe(c.inicio) === domingo && c.estado !== 'cancelada')
+      const ahoraMin = minDelDia(new Date().toISOString())
+      const ppm = window.innerWidth <= 760 ? 0.9 : ppmQueCabe(minutosTurnos(lunes, false), 140)
+      const notas = []
+      if (!semanaPasada && dias.length < 6) notas.push(`No se muestran los días que ya pasaron. Para revisarlos usa la vista <b>Día</b>.`)
+      if (enDomingo.length) notas.push(`Hay ${enDomingo.length} cita${enDomingo.length === 1 ? '' : 's'} el domingo (fuera del horario): <a href="#" data-dia="${domingo}">ver domingo</a>.`)
+      cont.innerHTML = `${leyenda()}${notas.length ? `<div class="nota" style="margin-bottom:8px">${notas.join(' ')}</div>` : ''}
+        ${semanaPasada ? '<div class="nota" style="margin-bottom:8px">Esta semana ya pasó: se muestra solo la lista de citas.</div>' : ''}
+        <div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && c.estado !== 'cancelada')
-        // En teléfono, los días que ya pasaron se muestran como lista corta para no hacer scroll de más
-        if (window.innerWidth <= 760 && d < hoyClinica()) return `<div class="dia"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'} · ya pasó</span></h3>
-          ${del.map((c) => `<div class="mini ${esc(c.estado)}" data-id="${esc(c.id)}" style="border-left:4px solid ${categoria(c.tratamiento).c}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('')}</div>`
-        const hd = horarioDia(d, del, ppm)
-        return `<div class="dia ${d === hoyClinica() ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'}</span></h3>
+        if (semanaPasada) return `<div class="dia"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'}</span></h3>
+          ${del.map((c) => `<div class="mini ${esc(c.estado)}" data-id="${esc(c.id)}" style="border-left:4px solid ${categoria(c.tratamiento).c}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('') || '<div class="det" style="font-size:12px;color:var(--gris)">—</div>'}</div>`
+        const esHoy = d === hoy
+        const visibles = esHoy ? del.filter((c) => minDelDia(c.inicio) + c.duracion_min > ahoraMin) : del
+        const hd = horarioDia(d, visibles, ppm, false, esHoy ? ahoraMin : 0)
+        return `<div class="dia ${esHoy ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))}${esHoy ? ' · hoy' : ''} <span class="cuenta">· ${visibles.length} cita${visibles.length === 1 ? '' : 's'}${esHoy ? ' por venir' : ''}</span></h3>
           <div class="resumen-libre">${hd.libres} libre${hd.libres === 1 ? '' : 's'}</div>${avisoFuera(hd.fuera)}${hd.html}</div>`
       }).join('')}</div>`
     } else {
