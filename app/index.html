@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#FFFFFF">
-<link rel="icon" href="logo-consultorio.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Consultorio">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
 <title>Dr. Alejandro Hernández · Agenda del consultorio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -15,7 +22,8 @@
           --gris:#5B6772; --linea:#E1E6E8; --fondo:#F4F6F7; --verde:#2E7D1A; --rojo:#C0392B; --ambar:#B35806; }
   * { box-sizing:border-box; }
   html, body { margin:0; }
-  body { font-family:Montserrat, system-ui, sans-serif; background:var(--fondo); color:var(--navy); font-size:15px; }
+  body { font-family:Montserrat, system-ui, -apple-system, Roboto, sans-serif; background:var(--fondo); color:var(--navy); font-size:15px;
+         -webkit-text-size-adjust:100%; -webkit-tap-highlight-color:transparent; }
   button, input, select, textarea { font:inherit; }
   .oculto { display:none !important; }
 
@@ -23,8 +31,8 @@
   header { background:#fff; color:var(--navy); position:sticky; top:0; z-index:5; box-shadow:0 1px 4px rgba(19,70,86,.08); }
   header::after { content:''; display:block; height:4px; background:linear-gradient(90deg,#0088B8 0 25%,#E06808 25% 50%,#38A020 50% 75%,#882890 75%); }
   .barra .logo { height:60px; width:auto; display:block; }
-  @media (max-width:560px) { .barra .logo { height:50px; } }
-  .barra { display:flex; align-items:center; gap:10px; padding:10px 14px; max-width:1100px; margin:0 auto; }
+  @media (max-width:560px) { .barra .logo { height:44px; } }
+  .barra { display:flex; align-items:center; gap:10px; padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left)); max-width:1100px; margin:0 auto; }
   .barra .titulo { font-weight:700; font-size:15px; flex:1; color:var(--navy); }
   .barra .quien { font-size:12px; opacity:.8; }
   @media (max-width:560px) { .barra .quien { display:none; } .barra .titulo { font-size:15px; } }
@@ -93,7 +101,7 @@
   .item .der { text-align:right; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
   .t-alerta { background:#FDECEA; color:var(--rojo); } .t-cuidado { background:#FFF4E0; color:var(--ambar); } .t-ok { background:#E3F4EA; color:var(--verde); }
   .t-neutro { background:#EEF0F4; color:var(--gris); } .t-info { background:var(--cian-claro); color:var(--cian); }
-  @media (max-width:560px) { .item { grid-template-columns:1fr; } .item .der { align-items:flex-start; text-align:left; grid-row:2; } .secciones .largo { display:none; } }
+  @media (max-width:760px) { .item { grid-template-columns:1fr; } .item .der { align-items:flex-start; text-align:left; grid-row:2; } }
   .fila-chk { display:flex; align-items:center; gap:8px; } .fila-chk input { width:auto; }
 
   /* Botón flotante */
@@ -103,18 +111,46 @@
   /* Formulario */
   .velo { position:fixed; inset:0; background:rgba(12,30,62,.45); display:flex; align-items:flex-end; justify-content:center; z-index:10; }
   @media (min-width:640px) { .velo { align-items:center; } }
-  .hoja { background:#fff; width:100%; max-width:520px; max-height:92vh; overflow:auto; border-radius:14px 14px 0 0; padding:18px; }
+  .hoja { background:#fff; width:100%; max-width:520px; max-height:92vh; max-height:92dvh; overflow:auto; -webkit-overflow-scrolling:touch; border-radius:14px 14px 0 0;
+          padding:18px 18px calc(18px + env(safe-area-inset-bottom)); }
   @media (min-width:640px) { .hoja { border-radius:14px; } }
   .hoja h2 { margin:0 0 10px; font-size:18px; }
   .campos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .campos .todo { grid-column:1 / -1; }
+  .campos > div { min-width:0; } .hoja input, .hoja select, .hoja textarea { max-width:100%; }
+  input[type=date], input[type=time] { -webkit-appearance:none; appearance:none; display:block; }
   label { font-size:12px; font-weight:600; color:var(--gris); display:block; margin-bottom:3px; }
-  input, select, textarea { width:100%; padding:10px; border:1px solid #CCD3DE; border-radius:8px; font-size:15px; background:#fff; color:var(--navy); }
+  input, select, textarea { width:100%; padding:11px 10px; border:1px solid #CCD3DE; border-radius:8px; font-size:16px; min-height:44px; background:#fff; color:var(--navy); }
   textarea { min-height:60px; resize:vertical; }
   .pie-hoja { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; flex-wrap:wrap; }
   .aviso { background:#FFF4E0; color:#7A4F0E; border-radius:8px; padding:8px 10px; font-size:13px; margin-top:10px; }
   .error { color:var(--rojo); font-size:13px; margin-top:8px; white-space:pre-wrap; }
   .meta { font-size:11px; color:var(--gris); margin-top:10px; line-height:1.5; }
+
+  /* ---------- Teléfono (iPhone y Android) ---------- */
+  @media (max-width:760px) {
+    /* Las 3 secciones van abajo, al alcance del pulgar */
+    .secciones { position:fixed; left:0; right:0; bottom:0; z-index:8; background:#fff; margin:0; max-width:none; gap:0;
+                 padding:6px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
+                 border-top:1px solid var(--linea); box-shadow:0 -2px 10px rgba(19,70,86,.08); overflow:visible; }
+    .secciones button { flex:1; border:0; border-radius:10px; min-height:50px; padding:4px 2px; font-size:12.5px; background:transparent; }
+    .secciones button.activa { background:var(--cian); color:#fff; }
+    .secciones .largo { display:none; }
+    main { padding:12px 12px calc(150px + env(safe-area-inset-bottom)); }
+    .fab { bottom:calc(76px + env(safe-area-inset-bottom)); right:14px; padding:13px 18px; }
+    .toast { bottom:calc(140px + env(safe-area-inset-bottom)); }
+    .pestanas button { padding:12px 10px; }
+    /* Tarjeta de cita: estado y avisos debajo del nombre */
+    .cita { grid-template-columns:62px 1fr; }
+    .cita .der { grid-column:2; flex-direction:row; flex-wrap:wrap; align-items:flex-start; text-align:left; }
+    .semana { grid-template-columns:1fr !important; }
+    .dia { min-height:0; } .dia h3 { font-size:14px; padding:4px 0; }
+    .mini { padding:9px 8px; font-size:14px; }
+    .btn { min-height:42px; } .acciones .btn { padding:9px 14px; font-size:14px; }
+    .nav .fecha { font-size:16px; min-width:0; flex-basis:100%; order:-1; }
+    .campos { grid-template-columns:1fr 1fr; gap:10px; }
+    .velo { align-items:flex-end; }
+  }
 
   /* Acceso */
   .acceso { max-width:380px; margin:12vh auto; background:#fff; border-radius:14px; padding:22px; box-shadow:0 8px 30px rgba(12,30,62,.12); }
@@ -192,7 +228,7 @@
       <div><label for="cWhats">WhatsApp (10 dígitos)</label><input id="cWhats" inputmode="tel" maxlength="20" placeholder="3951234567"></div>
       <div><label for="cDur">Duración</label>
         <select id="cDur">
-          <option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option>
+          <option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option>
           <option value="60">1 hora</option><option value="90">1 h 30 min</option><option value="120">2 horas</option>
         </select></div>
       <div class="todo"><label for="cTrat">Tratamiento</label><input id="cTrat" list="lTrat" maxlength="120"></div>
@@ -291,6 +327,11 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
+// Horario del consultorio (memoria de Zapia, nov 2026): L–V 9:00–14:00 y 16:30–20:00; sábado 9:00–14:00.
+const HORARIO = { 1: [['09:00', '14:00'], ['16:30', '20:00']], 2: [['09:00', '14:00'], ['16:30', '20:00']], 3: [['09:00', '14:00'], ['16:30', '20:00']],
+                  4: [['09:00', '14:00'], ['16:30', '20:00']], 5: [['09:00', '14:00'], ['16:30', '20:00']], 6: [['09:00', '14:00']] }
+const aMin = (hhmm) => { const [a, b] = hhmm.split(':').map(Number); return a * 60 + b }
+const dentroDeHorario = (ymd, hhmm, dur) => (HORARIO[diaSemana(ymd)] || []).some(([a, b]) => aMin(hhmm) >= aMin(a) && aMin(hhmm) + dur <= aMin(b))
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
@@ -374,9 +415,9 @@ async function pintar() {
       const lunes = sumaDias(fecha, 1 - diaSemana(fecha))
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
       citasCache = await cargar(lunes, sumaDias(lunes, 7))
-      // El doctor atiende de lunes a viernes; sábado o domingo solo aparecen si tienen citas.
-      const dias = [0, 1, 2, 3, 4].map((i) => sumaDias(lunes, i))
-      ;[5, 6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
+      // Se atiende de lunes a sábado; el domingo solo aparece si tiene citas.
+      const dias = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
+      ;[6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
       cont.innerHTML = `<div class="semana" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && (verCanc || c.estado !== 'cancelada'))
         return `<div class="dia ${d === hoyClinica() ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))} · ${del.length}</h3>
@@ -421,7 +462,7 @@ function abrir(cita) {
   $('cHora').value = cita ? hhmmDe(cita.inicio) : ''
   $('cPaciente').value = cita?.paciente || ''
   $('cWhats').value = cita?.whatsapp || ''
-  $('cDur').value = String(cita?.duracion_min || 30)
+  $('cDur').value = String(cita?.duracion_min || 45) // consulta estándar: 45 min
   if (![...$('cDur').options].some((o) => o.value === $('cDur').value)) $('cDur').insertAdjacentHTML('beforeend', `<option value="${cita.duracion_min}">${cita.duracion_min} min</option>`), ($('cDur').value = String(cita.duracion_min))
   $('cTrat').value = cita?.tratamiento || ''
   $('cEstado').value = cita?.estado || 'agendada'
@@ -460,7 +501,7 @@ $('fCita').addEventListener('submit', async (e) => {
   const choques = ACTIVAS.includes(estadoNuevo) ? await empalmes(ymd, hhmm, dur, editando?.id) : []
   const avisos = []
   if (choques.length) avisos.push('Se empalma con: ' + choques.map((c) => `<b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}`).join(', ') + '.')
-  if (ACTIVAS.includes(estadoNuevo) && diaSemana(ymd) >= 6) avisos.push('Es ' + esc(fechaLarga(ymd)) + ': el consultorio agenda de lunes a viernes.')
+  if (ACTIVAS.includes(estadoNuevo) && !dentroDeHorario(ymd, hhmm, dur)) avisos.push('Queda fuera del horario del consultorio (L–V 9:00–2:00 y 4:30–8:00; sábado 9:00–2:00).')
   if (avisos.length && $('cAviso').classList.contains('oculto')) {
     $('cAviso').innerHTML = '⚠️ ' + avisos.join('<br>⚠️ ') + '<br>Si está bien así, vuelve a dar <b>Guardar</b>.'
     $('cAviso').classList.remove('oculto'); return
@@ -699,7 +740,7 @@ async function pintarInsumos() {
     const g = (k) => pedCache.filter((p) => situacionPedido(p).grupo === k)
     const bloque = (tit, lista, vacio, contar) => `<div class="seccion">${tit} ${contar ? `<span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span>` : `(${lista.length})`}</div>` +
       (lista.length ? `<div class="lista">${lista.map(tarjetaPedido).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
-    cont.innerHTML = `<div class="nota">Lo que hay que pedir y lo que está en camino. Al llegar, márcalo como completo o incompleto para no perder el faltante.</div>` +
+    cont.innerHTML = `<div class="nota">Lo que hay que pedir y lo que está en camino. Pedidos de rutina: <b>TEPA los lunes</b> y <b>AGS los jueves</b>. Al llegar, márcalo como completo o incompleto para no perder el faltante.</div>` +
       bloque('Atrasados', g('atrasado'), 'Ningún pedido atrasado.', true) +
       bloque('Por pedir', g('pedir'), 'Nada por pedir.', true) +
       bloque('Llegaron incompletos', g('incompleto'), 'Nada incompleto.') +
@@ -779,8 +820,9 @@ async function contarAlertas() {
 async function cargarCatalogos() {
   const [l, p] = await Promise.all([sb.from('trabajos_dentales').select('laboratorio').limit(1000), sb.from('pedidos_insumos').select('proveedor').limit(1000)])
   const uni = (arr, k) => [...new Set((arr || []).map((r) => r[k]).filter(Boolean))].sort()
-  $('lLabs').innerHTML = uni(l.data, 'laboratorio').map((x) => `<option value="${esc(x)}">`).join('')
-  $('lProvs').innerHTML = uni(p.data, 'proveedor').map((x) => `<option value="${esc(x)}">`).join('')
+  const base = (arr, extra) => [...new Set([...extra, ...arr])].sort()
+  $('lLabs').innerHTML = base(uni(l.data, 'laboratorio'), ['Dora', 'AGS', 'TEPA', 'ALVANE']).map((x) => `<option value="${esc(x)}">`).join('')
+  $('lProvs').innerHTML = base(uni(p.data, 'proveedor'), ['TEPA', 'AGS']).map((x) => `<option value="${esc(x)}">`).join('')
 }
 
 // ---------- Sesión ----------
