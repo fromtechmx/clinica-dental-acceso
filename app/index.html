@@ -46,6 +46,7 @@
   .secciones button { background:#fff; color:var(--navy); border:1px solid #C9D3D6; border-radius:18px;
                       padding:6px 12px; cursor:pointer; font-weight:600; font-size:13px; white-space:nowrap; }
   .secciones button.activa { background:var(--cian); color:#fff; border-color:var(--cian); }
+  .secciones .corto { display:none; }
   .num { display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; background:var(--rojo); color:#fff; font-size:11px; margin-left:4px; }
 
   main { max-width:1100px; margin:0 auto; padding:14px; padding-bottom:90px; }
@@ -182,6 +183,16 @@
   .tabla-tipo .barra-t b { min-width:18px; text-align:right; } .tabla-tipo small { color:var(--gris); font-weight:400; }
   .tabla-tipo .mal { color:var(--rojo); font-weight:700; }
   @media (max-width:760px) { .tabla-tipo .ft { grid-template-columns:1.2fr 1.6fr 64px; } .tabla-tipo .col-h, .tabla-tipo .col-c { display:none; } }
+  .par { background:#fff; border-radius:10px; padding:10px 12px; margin-bottom:8px; border-left:4px solid var(--naranja, #E06808); }
+  .par .lados { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:6px 0 8px; }
+  .par .lado { font-size:13px; } .par .lado b { display:block; color:var(--navy); }
+  .par .acciones, .pac .acciones { display:flex; flex-wrap:wrap; gap:6px; }
+  .pac { background:#fff; border-radius:10px; padding:9px 12px; margin-bottom:6px; display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+  .pac .tit { font-weight:700; color:var(--navy); } .pac .det { font-size:12.5px; color:var(--gris); margin-top:2px; }
+  .pac.revisar { border-left:4px solid #A88A00; }
+  .buscador { width:100%; margin:4px 0 10px; }
+  .cand { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #EEF2F3; }
+  .cand:first-of-type { border-top:0; }
   .grupo-asis { border-top:1px solid #EEF2F3; padding:6px 0; }
   .grupo-asis summary { font-weight:700; font-size:13px; cursor:pointer; padding:4px 0; }
   .grupo-asis .num-g { display:inline-block; min-width:22px; text-align:center; border-radius:10px; padding:0 6px; font-size:12px; margin-left:4px; }
@@ -226,7 +237,8 @@
                  border-top:1px solid var(--linea); box-shadow:0 -2px 10px rgba(19,70,86,.08); overflow:visible; }
     .secciones button { flex:1; border:0; border-radius:10px; min-height:50px; padding:4px 2px; font-size:12px; background:transparent; }
     .secciones button.activa { background:var(--cian); color:#fff; }
-    .secciones .largo { display:none; }
+    .secciones .largo { display:none; } .secciones .corto { display:inline; }
+    .secciones button { font-size:11.5px; white-space:normal; line-height:1.2; }
     main { padding:12px 12px calc(150px + env(safe-area-inset-bottom)); }
     .fab { bottom:calc(76px + env(safe-area-inset-bottom)); right:14px; padding:13px 18px; }
     .toast { bottom:calc(140px + env(safe-area-inset-bottom)); }
@@ -305,7 +317,8 @@
       <button data-seccion="agenda" class="activa">1 · Agenda</button>
       <button data-seccion="trabajos">2 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
       <button data-seccion="insumos">3 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
-      <button data-seccion="indicadores">4 · Indicadores</button>
+      <button data-seccion="indicadores">4 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
+      <button data-seccion="pacientes">5 · Pacientes <span class="num oculto" id="numPac"></span></button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -438,6 +451,24 @@
   </form>
 </div>
 
+<!-- Alta de paciente -->
+<div class="velo oculto" id="veloPac">
+  <form class="hoja" id="fPac">
+    <h2>Nuevo paciente</h2>
+    <div class="campos">
+      <div class="todo"><label for="pcNombre">Nombre completo</label><input id="pcNombre" required maxlength="120" autocomplete="off"></div>
+      <div class="todo"><label for="pcTel">Teléfono / WhatsApp</label><input id="pcTel" inputmode="tel" maxlength="20" placeholder="395 123 4567 · o +1 para EE. UU."></div>
+      <div class="todo"><label for="pcNotas">Notas</label><textarea id="pcNotas" maxlength="300"></textarea></div>
+    </div>
+    <div class="aviso oculto" id="pcAviso"></div>
+    <div class="error" id="pcError"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit" id="pcGuardar">Guardar</button>
+    </div>
+  </form>
+</div>
+
 <datalist id="lPacientes"></datalist>
 <datalist id="lLabs"></datalist>
 <datalist id="lProvs"></datalist>
@@ -460,7 +491,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.13.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.14.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -683,9 +714,10 @@ async function pintar() {
   const cont = $('contenido')
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
-  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita' }[seccion]
+  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente' }[seccion]
   $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
   if (seccion === 'indicadores') { $('navFechas').classList.add('oculto'); await pintarIndicadores(); contarAlertas(); return }
+  if (seccion === 'pacientes') { $('navFechas').classList.add('oculto'); await pintarPacientes(); contarAlertas(); return }
   if (seccion !== 'agenda') { $('navFechas').classList.add('oculto'); await (seccion === 'trabajos' ? pintarTrabajos() : pintarInsumos()); contarAlertas(); return }
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
   $('navFechas').classList.toggle('oculto', vista === 'pendientes')
@@ -756,13 +788,28 @@ async function pintar() {
   contarAlertas()
 }
 
+// Nombres para autocompletar: primero el catálogo de pacientes (con sus otros nombres), luego los de citas anteriores.
+// Al elegir un nombre se llena el WhatsApp (solo números de México: la cita guarda 10 dígitos).
+let catalogo = []   // v_pacientes activos
+const claveN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+px$/, '').replace(/\s+/g, ' ').trim()
+const tel10 = (t) => (t && t.startsWith('+52') ? t.slice(3) : null)
+const fmtTel = (t) => !t ? '' : t.startsWith('+52') ? t.slice(3).replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : t.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2 $3')
 async function cargarPacientes() {
-  const { data } = await sb.from('citas').select('paciente, whatsapp').order('creado_en', { ascending: false }).limit(1000)
   const vistos = new Map()
+  try {
+    const { data: cat } = await sb.from('v_pacientes').select('id, nombre, telefono, otros_nombres').eq('activo', true).order('nombre')
+    catalogo = cat || []
+    catalogo.forEach((p) => {
+      vistos.set(p.nombre, tel10(p.telefono))
+      String(p.otros_nombres || '').split(', ').filter(Boolean).forEach((a) => { if (!vistos.has(a)) vistos.set(a, tel10(p.telefono)) })
+    })
+  } catch { catalogo = [] }
+  const { data } = await sb.from('citas').select('paciente, whatsapp').order('creado_en', { ascending: false }).limit(1000)
   ;(data || []).forEach((r) => { if (!vistos.has(r.paciente)) vistos.set(r.paciente, r.whatsapp) })
   window.__pacientes = vistos
   $('lPacientes').innerHTML = [...vistos.keys()].map((p) => `<option value="${esc(p)}">`).join('')
 }
+const enCatalogo = (nombre) => { const k = claveN(nombre); return catalogo.some((p) => claveN(p.nombre) === k || String(p.otros_nombres || '').split(', ').some((a) => claveN(a) === k)) }
 
 // ---------- Formulario ----------
 function abrir(cita) {
@@ -802,6 +849,13 @@ async function empalmes(ymd, hhmm, dur, idPropio) {
 $('cPaciente').addEventListener('change', () => {
   const w = window.__pacientes?.get($('cPaciente').value)
   if (w && !$('cWhats').value) $('cWhats').value = w
+  $('cAviso').classList.add('oculto')
+})
+$('cAviso').addEventListener('click', (e) => {
+  const u = e.target.closest('[data-usarpac]'); if (!u) return
+  const [n, t] = u.dataset.usarpac.split('|')
+  $('cPaciente').value = n; if (t) $('cWhats').value = t
+  $('cAviso').classList.add('oculto'); toast('Paciente elegido del catálogo')
 })
 
 $('fCita').addEventListener('submit', async (e) => {
@@ -814,6 +868,16 @@ $('fCita').addEventListener('submit', async (e) => {
   const avisos = []
   if (choques.length) avisos.push('Se empalma con: ' + choques.map((c) => `<b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}`).join(', ') + '.')
   if (ACTIVAS.includes(estadoNuevo) && !dentroDeHorario(ymd, hhmm, dur)) avisos.push('Queda fuera del horario del consultorio (L–V 9:00–2:00 y 4:30–8:00; sábado 9:00–2:00).')
+  // Paciente nuevo: antes de guardar, revisar si ya existe alguien parecido (o con ese teléfono)
+  const nombreCita = $('cPaciente').value.trim()
+  let parecidos = []
+  if (!editando && !enCatalogo(nombreCita)) {
+    try { parecidos = (await sb.rpc('buscar_paciente', { p_nombre: nombreCita, p_telefono: whats || null })).data || [] } catch { parecidos = [] }
+    if (parecidos.length) avisos.push('Ese nombre no está en el catálogo, pero hay pacientes parecidos:' + parecidos.slice(0, 4).map((p) =>
+      `<div class="cand"><span><b>${esc(p.nombre)}</b> ${p.telefono ? '· ' + esc(fmtTel(p.telefono)) : '· sin teléfono'} <small>(${p.coincide_por === 'telefono' ? 'mismo teléfono' : p.coincide_por === 'nombre_y_telefono' ? 'mismo nombre y teléfono' : 'nombre parecido'})</small></span>
+        <button class="btn" type="button" data-usarpac="${esc(p.nombre)}|${esc(tel10(p.telefono) || '')}">Usar</button></div>`).join('') +
+      'Si es <b>otra persona</b>, deja el nombre como está: se registrará y quedará marcada para revisar en <b>5 · Pacientes</b>.')
+  }
   if (avisos.length && $('cAviso').classList.contains('oculto')) {
     $('cAviso').innerHTML = '⚠️ ' + avisos.join('<br>⚠️ ') + '<br>Si está bien así, vuelve a dar <b>Guardar</b>.'
     $('cAviso').classList.remove('oculto'); return
@@ -829,6 +893,10 @@ $('fCita').addEventListener('submit', async (e) => {
     else r = await sb.from('citas').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
     if (r.error) throw r.error
     if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar citas.')
+    // Alta automática en el catálogo si el nombre es nuevo (la base vuelve a revisar duplicados)
+    if (!editando && !enCatalogo(datos.paciente)) {
+      try { await sb.rpc('registrar_paciente', { p_nombre: datos.paciente, p_telefono: datos.whatsapp, p_confirmar_nuevo: true, p_origen: 'app', p_nota: 'Alta desde una cita nueva' }) } catch { /* la cita ya quedó; el catálogo se revisa en Pacientes */ }
+    }
     cerrar(); toast(editando ? 'Cita actualizada' : (datos.whatsapp ? 'Cita agendada. ALEX le mandará la confirmación al paciente.' : 'Cita agendada sin WhatsApp: confirma por llamada.'))
     if (!editando) { fecha = ymd; if (vista === 'pendientes') vista = 'dia' }
     await pintar(); cargarPacientes()
@@ -912,13 +980,125 @@ $('bAnt').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? -7 : -1
 $('bSig').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? 7 : 1); pintar() }
 $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
-$('bNueva').onclick = () => (['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : abrirPedido(null))
+$('bNueva').onclick = () => (['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : seccion === 'pacientes' ? abrirPaciente() : abrirPedido(null))
 $('bCerrar').onclick = cerrar
-const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto') }
-;['velo', 'veloT', 'veloP'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
+const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
+;['velo', 'veloT', 'veloP', 'veloPac'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
 document.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrarTodo))
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarTodo() })
 ;['cFecha', 'cHora', 'cDur'].forEach((id) => $(id).addEventListener('change', () => $('cAviso').classList.add('oculto')))
+
+// =====================================================================
+// 5 · Pacientes: catálogo, teléfonos compartidos, posibles duplicados y fusión
+// =====================================================================
+let paresCache = [], buscaPac = ''
+async function pintarPacientes() {
+  const cont = $('contenido')
+  try {
+    const [{ data: lista, error: e1 }, { data: pares, error: e2 }] = await Promise.all([
+      sb.from('v_pacientes').select('*').eq('activo', true).order('nombre'),
+      sb.rpc('pares_parecidos'),
+    ])
+    if (e1) throw e1
+    if (e2) throw e2
+    catalogo = lista || []; paresCache = pares || []
+    const revisar = catalogo.filter((p) => p.revisar)
+    const puede = rolActual !== 'asistente_virtual'
+    const lado = (n, t) => `<div class="lado"><b>${esc(n)}</b>${t ? esc(fmtTel(t)) : 'sin teléfono'}</div>`
+    const bloquePares = paresCache.map((x, i) => `<div class="par">
+        <div class="det" style="font-size:12px;color:var(--gris)">${esc(x.motivo)}</div>
+        <div class="lados">${lado(x.nombre_a, x.telefono_a)}${lado(x.nombre_b, x.telefono_b)}</div>
+        ${puede ? `<div class="acciones">
+          <button class="btn ok" type="button" data-fusion="${i}|a">Misma persona: conservar «${esc(x.nombre_a)}»</button>
+          <button class="btn ok" type="button" data-fusion="${i}|b">Misma persona: conservar «${esc(x.nombre_b)}»</button>
+          <button class="btn" type="button" data-distintos="${i}">Son personas distintas</button></div>` : ''}
+      </div>`).join('')
+    cont.innerHTML = `<div class="nota">Catálogo de pacientes. Un teléfono puede tener <b>varias personas asociadas</b> (por ejemplo, el número de un papá que usan sus hijos).
+        Fusionar no borra nada: el registro repetido queda inactivo y su nombre se guarda como "otro nombre" del paciente que se conserva.</div>
+      <div class="seccion">Posibles duplicados <span class="num ${paresCache.length ? '' : 'oculto'}">${paresCache.length}</span></div>
+      ${paresCache.length ? bloquePares : '<div class="vacio">No hay posibles duplicados.</div>'}
+      <div class="seccion">Para revisar <span class="num ${revisar.length ? '' : 'oculto'}">${revisar.length}</span></div>
+      ${revisar.length ? revisar.map((p) => tarjetaPaciente(p, puede)).join('') : '<div class="vacio">Nada por revisar.</div>'}
+      <div class="seccion">Todos los pacientes (${catalogo.length})</div>
+      <input class="buscador" id="qPac" type="search" placeholder="Buscar por nombre o teléfono" value="${esc(buscaPac)}" autocomplete="off">
+      <div id="listaPac"></div>`
+    pintarListaPac()
+    $('qPac').addEventListener('input', (e) => { buscaPac = e.target.value; pintarListaPac() })
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los pacientes: ${esc(e.message)}</div>` }
+}
+function tarjetaPaciente(p, puede) {
+  const comp = p.personas_en_telefono > 1 ? `<div class="det">📞 Teléfono con ${p.personas_en_telefono} personas asociadas: también ${esc(p.otras_personas_del_telefono || '')}</div>` : ''
+  return `<div class="pac ${p.revisar ? 'revisar' : ''}">
+    <div><div class="tit">${esc(p.nombre)} ${p.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
+      <div class="det">${p.telefono ? esc(fmtTel(p.telefono)) : 'Sin teléfono'}${p.otros_nombres ? ' · también aparece como ' + esc(p.otros_nombres) : ''}</div>
+      ${comp}${p.revisar && p.motivo_revision ? `<div class="det" style="color:#7A6400">${esc(p.motivo_revision)}</div>` : ''}</div>
+    ${p.revisar && puede ? `<div class="acciones"><button class="btn" type="button" data-revisado="${esc(p.id)}">Ya lo revisé</button></div>` : ''}
+  </div>`
+}
+function pintarListaPac() {
+  const q = claveN(buscaPac), dig = buscaPac.replace(/\D/g, '')
+  const vis = catalogo.filter((p) => !q || claveN(p.nombre).includes(q) || claveN(p.otros_nombres).includes(q) || (dig.length >= 3 && String(p.telefono || '').includes(dig)))
+  $('listaPac').innerHTML = vis.length ? vis.map((p) => tarjetaPaciente(p, false)).join('') : '<div class="vacio">Sin resultados.</div>'
+}
+$('contenido').addEventListener('click', async (e) => {
+  const f = e.target.closest('[data-fusion]'), d = e.target.closest('[data-distintos]'), r = e.target.closest('[data-revisado]')
+  if (!f && !d && !r) return
+  e.stopPropagation()
+  try {
+    if (f) {
+      const [i, quien] = f.dataset.fusion.split('|'); const x = paresCache[Number(i)]
+      const [con, abs, nCon, nAbs] = quien === 'a' ? [x.a, x.b, x.nombre_a, x.nombre_b] : [x.b, x.a, x.nombre_b, x.nombre_a]
+      if (!confirm(`¿Fusionar? Se conserva «${nCon}» y «${nAbs}» queda como otro nombre de la misma persona. No se borra nada.`)) return
+      const { error } = await sb.rpc('fusionar_pacientes', { p_conservar: con, p_absorber: abs }); if (error) throw error
+      toast('Pacientes fusionados')
+    } else if (d) {
+      const x = paresCache[Number(d.dataset.distintos)]
+      const { error } = await sb.from('pacientes_no_duplicados').insert({ a: x.a < x.b ? x.a : x.b, b: x.a < x.b ? x.b : x.a }); if (error) throw error
+      toast('Anotado: son personas distintas')
+    } else {
+      const { error } = await sb.from('pacientes').update({ revisar: false }).eq('id', r.dataset.revisado); if (error) throw error
+      toast('Marcado como revisado')
+    }
+    await pintarPacientes(); cargarPacientes(); contarAlertas()
+  } catch (err) { toast('No se pudo: ' + err.message) }
+})
+
+// Alta manual: la base decide si ya existe, si es parecido o si se crea.
+let pacForzar = false, pacExistente = null
+function abrirPaciente() {
+  pacForzar = false; pacExistente = null
+  ;['pcNombre', 'pcTel', 'pcNotas'].forEach((id) => ($(id).value = ''))
+  $('pcAviso').classList.add('oculto'); $('pcError').textContent = ''
+  $('veloPac').classList.remove('oculto'); setTimeout(() => $('pcNombre').focus(), 50)
+}
+;['pcNombre', 'pcTel'].forEach((id) => $(id).addEventListener('input', () => { pacForzar = false; pacExistente = null; $('pcAviso').classList.add('oculto') }))
+$('pcAviso').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pcexiste]'), n = e.target.closest('[data-pcnueva]')
+  if (b) { pacExistente = b.dataset.pcexiste; $('fPac').requestSubmit() }
+  if (n) { pacForzar = true; $('fPac').requestSubmit() }
+})
+$('fPac').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('pcError').textContent = ''; $('pcGuardar').disabled = true
+  try {
+    const { data, error } = await sb.rpc('registrar_paciente', {
+      p_nombre: $('pcNombre').value, p_telefono: $('pcTel').value || null, p_confirmar_nuevo: pacForzar,
+      p_paciente_existente: pacExistente, p_origen: 'app', p_nota: $('pcNotas').value || null })
+    if (error) throw error
+    if (data.resultado === 'telefono_invalido') { $('pcError').textContent = 'El teléfono debe tener 10 dígitos (o +1 y 10 dígitos para EE. UU.).'; return }
+    if (data.resultado === 'revisar') {
+      $('pcAviso').innerHTML = '⚠️ Ya hay pacientes parecidos o con ese teléfono. ¿Es alguno de ellos?' + data.candidatos.map((c) =>
+        `<div class="cand"><span><b>${esc(c.nombre)}</b> · ${c.telefono ? esc(fmtTel(c.telefono)) : 'sin teléfono'} <small>(${c.coincide_por === 'telefono' ? 'mismo teléfono' : c.coincide_por === 'nombre_y_telefono' ? 'mismo nombre y teléfono' : 'nombre parecido'})</small></span>
+          <button class="btn ok" type="button" data-pcexiste="${esc(c.paciente_id)}">Es esta persona</button></div>`).join('') +
+        `<div style="margin-top:8px"><button class="btn" type="button" data-pcnueva>Es otra persona: registrarla</button></div>`
+      $('pcAviso').classList.remove('oculto'); return
+    }
+    $('veloPac').classList.add('oculto')
+    toast(data.resultado === 'ya_existe' ? 'Ese paciente ya estaba registrado' : data.resultado === 'alias_agregado' ? 'Guardado como otro nombre del mismo paciente'
+      : data.personas_en_telefono > 1 ? `Paciente registrado. Su teléfono ya tiene ${data.personas_en_telefono} personas asociadas.` : 'Paciente registrado')
+    await pintar(); cargarPacientes()
+  } catch (err) { $('pcError').textContent = 'No se pudo guardar: ' + err.message }
+  finally { $('pcGuardar').disabled = false }
+})
 
 // =====================================================================
 // 2 · Trabajos dentales pendientes (laboratorio)
@@ -1313,6 +1493,11 @@ async function contarAlertas() {
   try {
     const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
     pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length)
+  } catch { /* solo informativo */ }
+  try {
+    const [{ data: pr }, { count }] = await Promise.all([sb.rpc('pares_parecidos'),
+      sb.from('pacientes').select('id', { count: 'exact', head: true }).eq('activo', true).eq('revisar', true)])
+    pon('numPac', (pr || []).length + (count || 0))
   } catch { /* solo informativo */ }
 }
 
