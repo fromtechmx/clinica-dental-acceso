@@ -173,6 +173,15 @@
   .tabla-cump .fc span:not(:first-child) { text-align:center; font-variant-numeric:tabular-nums; }
   .tabla-cump .enc { border-top:0; font-size:11px; color:var(--gris); font-weight:600; }
   .tabla-cump .ok { color:var(--verde); font-weight:700; } .tabla-cump .mal { color:var(--rojo); font-weight:700; }
+  .grupo-asis { border-top:1px solid #EEF2F3; padding:6px 0; }
+  .grupo-asis summary { font-weight:700; font-size:13px; cursor:pointer; padding:4px 0; }
+  .grupo-asis .num-g { display:inline-block; min-width:22px; text-align:center; border-radius:10px; padding:0 6px; font-size:12px; margin-left:4px; }
+  .g-pend .num-g { background:#FFF4E0; color:var(--ambar); } .g-no .num-g { background:#FDECEA; color:var(--rojo); } .g-si .num-g { background:#E3F4EA; color:var(--verde); }
+  .fila-asis { display:grid; grid-template-columns:120px 1fr auto; gap:8px; align-items:center; padding:7px 0; border-top:1px dashed #EEF2F3; font-size:13px; cursor:pointer; }
+  .fila-asis .cuando { color:var(--gris); font-variant-numeric:tabular-nums; }
+  .fila-asis .trat { font-size:12px; color:var(--gris); } .fila-asis .trat i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; }
+  .fila-asis .bot { display:flex; gap:6px; } .fila-asis .bot .btn { padding:6px 10px; font-size:13px; }
+  @media (max-width:760px) { .fila-asis { grid-template-columns:1fr; gap:4px; } .fila-asis .bot .btn { flex:1; min-height:42px; } }
   .c-pend { background:#FFF4E0; color:var(--ambar); } .c-env { background:#E3F4EA; color:var(--verde); } .c-fallo { background:#FDECEA; color:var(--rojo); }
 
   /* Botón flotante */
@@ -440,7 +449,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.10.2', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.11.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1112,11 +1121,36 @@ function rangoPeriodo(p) {
   return { desde: antMes(primeroMes), hasta: primeroMes, nombre: 'Mes pasado' }
 }
 
+/** Reporte de asistencia del periodo: primero las que falta marcar (con botones), luego quién no asistió y quién sí. */
+function reporteAsistencia(pasadas, nombrePeriodo) {
+  const fila = (c, botones) => `<div class="fila-asis" data-id="${esc(c.id)}">
+      <span class="cuando">${esc(fechaCorta(ymdDe(c.inicio)))} · ${esc(horaDe(c.inicio))}</span>
+      <span class="quien-a"><b>${esc(c.paciente)}</b>${c.es_ficticia ? ' <span class="eti prueba">PRUEBA</span>' : ''}<br><span class="trat"><i style="background:${categoria(c.tratamiento).c}"></i>${esc(c.tratamiento || 'Sin tratamiento anotado')}</span></span>
+      ${botones ? `<span class="bot"><button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
+        <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></span>` : ''}
+    </div>`
+  const orden = (a, b) => (a.inicio < b.inicio ? -1 : 1)
+  const sinMarcar = pasadas.filter((c) => ACTIVAS.includes(c.estado)).sort(orden)
+  const no = pasadas.filter((c) => c.estado === 'no_asistio').sort(orden)
+  const si = pasadas.filter((c) => c.estado === 'asistio').sort(orden)
+  const bloque = (titulo, lista, clase, abierto, botones) => `<details class="grupo-asis ${clase}" ${abierto ? 'open' : ''}>
+      <summary>${titulo} <span class="num-g">${lista.length}</span></summary>
+      ${lista.length ? lista.map((c) => fila(c, botones)).join('') : '<div class="det" style="color:var(--gris);font-size:12px;padding:6px 0">Ninguna.</div>'}
+    </details>`
+  return `<div class="panel" id="reporteAsistencia"><h4>Asistencia · ${esc(nombrePeriodo.toLowerCase())}</h4>
+    ${bloque('Falta marcar', sinMarcar, 'g-pend', sinMarcar.length > 0, true)}
+    ${bloque('No asistieron', no, 'g-no', no.length > 0, false)}
+    ${bloque('Asistieron', si, 'g-si', false, false)}
+    <div class="det" style="margin-top:6px;font-size:12px;color:var(--gris)">Solo citas que ya pasaron. Para corregir una, tócala y cambia su estado.</div>
+  </div>`
+}
+
 async function pintarIndicadores() {
   const cont = $('contenido')
   const r = rangoPeriodo(periodo)
   try {
     const citas = await cargar(r.desde, r.hasta)
+    citasCache = citas   // para que los botones Asistió / No asistió funcionen aquí
     const ahora = Date.now()
     const vivas = citas.filter((c) => c.estado !== 'cancelada')
     const pasadas = vivas.filter((c) => new Date(c.inicio).getTime() < ahora)
@@ -1178,6 +1212,7 @@ async function pintarIndicadores() {
         </div>
         <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">"No registrado" quiere decir que ya pasó la hora y ALEX no anotó el envío: revisar en WhatsApp si sí salió y, si no, mandarlo a mano. ${deApp.length} de ${citas.length} citas del periodo se capturaron en la app.</div>
       </div>
+      ${reporteAsistencia(pasadas, r.nombre)}
       <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
