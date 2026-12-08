@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0C1E3E">
-<title>Agenda · Consultorio Dental</title>
+<title>Consultorio Dental · Agenda, trabajos e insumos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -27,6 +27,10 @@
   .pestanas { display:flex; gap:4px; padding:0 10px; max-width:1100px; margin:0 auto; overflow-x:auto; }
   .pestanas button { background:transparent; border:0; color:rgba(255,255,255,.7); padding:10px 12px; cursor:pointer; font-weight:600; border-bottom:3px solid transparent; white-space:nowrap; }
   .pestanas button.activa { color:#fff; border-bottom-color:var(--cian); }
+  .secciones { display:flex; gap:6px; padding:0 14px 8px; max-width:1100px; margin:0 auto; overflow-x:auto; }
+  .secciones button { background:rgba(255,255,255,.08); color:rgba(255,255,255,.8); border:1px solid rgba(255,255,255,.18); border-radius:18px;
+                      padding:6px 12px; cursor:pointer; font-weight:600; font-size:13px; white-space:nowrap; }
+  .secciones button.activa { background:var(--cian); color:var(--navy); border-color:var(--cian); }
   .num { display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; background:var(--rojo); color:#fff; font-size:11px; margin-left:4px; }
 
   main { max-width:1100px; margin:0 auto; padding:14px; padding-bottom:90px; }
@@ -59,7 +63,7 @@
   .vacio { text-align:center; color:var(--gris); padding:30px 10px; background:#fff; border-radius:10px; }
 
   /* Semana */
-  .semana { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; }
+  .semana { display:grid; grid-template-columns:repeat(var(--cols, 5), 1fr); gap:8px; }
   .dia { background:#fff; border-radius:10px; padding:8px; min-height:120px; }
   .dia h3 { margin:0 0 6px; font-size:13px; text-transform:capitalize; cursor:pointer; }
   .dia.hoy h3 { color:#00737C; }
@@ -73,6 +77,19 @@
   .nota { background:#fff; border-radius:10px; padding:10px 12px; font-size:13px; color:var(--gris); line-height:1.5; }
   .acciones { grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
   .acciones .btn { padding:5px 10px; font-size:13px; }
+
+  /* Trabajos e insumos */
+  .item { background:#fff; border-radius:10px; border-left:5px solid var(--cian); padding:10px 12px; display:grid; grid-template-columns:1fr auto;
+          gap:4px 10px; cursor:pointer; box-shadow:0 1px 3px rgba(12,30,62,.06); }
+  .item:hover { box-shadow:0 2px 8px rgba(12,30,62,.12); }
+  .item.alerta { border-left-color:var(--rojo); } .item.cuidado { border-left-color:var(--ambar); } .item.listo { border-left-color:var(--verde); }
+  .item.cerrado { border-left-color:#B8BFCC; opacity:.6; }
+  .item .tit { font-weight:600; } .item .det { font-size:13px; color:var(--gris); white-space:pre-line; }
+  .item .der { text-align:right; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
+  .t-alerta { background:#FDECEA; color:var(--rojo); } .t-cuidado { background:#FFF4E0; color:var(--ambar); } .t-ok { background:#E3F4EA; color:var(--verde); }
+  .t-neutro { background:#EEF0F4; color:var(--gris); } .t-info { background:#E6F9FB; color:#00737C; }
+  @media (max-width:560px) { .item { grid-template-columns:1fr; } .item .der { align-items:flex-start; text-align:left; grid-row:2; } .secciones .largo { display:none; } }
+  .fila-chk { display:flex; align-items:center; gap:8px; } .fila-chk input { width:auto; }
 
   /* Botón flotante */
   .fab { position:fixed; right:18px; bottom:calc(18px + env(safe-area-inset-bottom)); background:var(--cian); color:var(--navy); border:0;
@@ -121,11 +138,16 @@
 <section id="vApp" class="oculto">
   <header>
     <div class="barra">
-      <div class="titulo">Agenda · Consultorio Dental</div>
+      <div class="titulo">Consultorio Dental</div>
       <div class="quien" id="quien"></div>
       <button id="bSalir" type="button">Salir</button>
     </div>
-    <nav class="pestanas">
+    <nav class="secciones">
+      <button data-seccion="agenda" class="activa">1 · Agenda</button>
+      <button data-seccion="trabajos">2 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
+      <button data-seccion="insumos">3 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
+    </nav>
+    <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
       <button data-vista="semana">Semana</button>
       <button data-vista="pendientes">Mañana: pendientes <span class="num oculto" id="numPend"></span></button>
@@ -139,6 +161,10 @@
       <button class="btn" id="bSig" type="button" aria-label="Siguiente">▶</button>
       <div class="fecha" id="tFecha"></div>
       <label class="chk"><input type="checkbox" id="cCanceladas" style="width:auto"> Ver canceladas</label>
+    </div>
+    <div class="nav oculto" id="navCerrados">
+      <div class="fecha" id="tSeccion"></div>
+      <label class="chk"><input type="checkbox" id="cCerrados" style="width:auto"> <span id="tCerrados">Ver cerrados</span></label>
     </div>
     <div id="contenido"></div>
   </main>
@@ -178,7 +204,70 @@
   </form>
 </div>
 
+<!-- Formulario de trabajo dental -->
+<div class="velo oculto" id="veloT">
+  <form class="hoja" id="fTrab">
+    <h2 id="tTitulo">Nuevo trabajo</h2>
+    <div class="campos">
+      <div class="todo"><label for="tPaciente">Paciente</label><input id="tPaciente" list="lPacientes" required maxlength="120" autocomplete="off"></div>
+      <div><label for="tTipo">Trabajo</label><input id="tTipo" list="lTipos" required maxlength="120"></div>
+      <div><label for="tPieza">Pieza / zona</label><input id="tPieza" maxlength="60" placeholder="Ej. 36"></div>
+      <div class="todo"><label for="tLab">Laboratorio</label><input id="tLab" list="lLabs" maxlength="120"></div>
+      <div><label for="tEnviado">Se envió el</label><input id="tEnviado" type="date"></div>
+      <div><label for="tPrometida">Prometido para</label><input id="tPrometida" type="date"></div>
+      <div class="todo"><label for="tCita">Cita para colocarlo</label><select id="tCita"><option value="">Sin cita todavía</option></select></div>
+      <div class="todo" id="filaTEstado"><label for="tEstado">Estado</label>
+        <select id="tEstado">
+          <option value="por_enviar">Por enviar al laboratorio</option><option value="en_laboratorio">En laboratorio</option>
+          <option value="recibido">Ya llegó (falta colocar)</option><option value="entregado">Colocado / entregado</option><option value="cancelado">Cancelado</option>
+        </select></div>
+      <div class="todo"><label for="tNotas">Notas</label><textarea id="tNotas" maxlength="1000"></textarea></div>
+    </div>
+    <div class="aviso oculto" id="tAviso"></div>
+    <div class="error" id="tError"></div>
+    <div class="meta" id="tMeta"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<!-- Formulario de pedido de insumos -->
+<div class="velo oculto" id="veloP">
+  <form class="hoja" id="fPed">
+    <h2 id="pTitulo">Nuevo pedido</h2>
+    <div class="campos">
+      <div class="todo"><label for="pProv">Proveedor</label><input id="pProv" list="lProvs" required maxlength="120" autocomplete="off"></div>
+      <div class="todo"><label for="pArt">Qué se necesita (uno por renglón)</label><textarea id="pArt" required maxlength="2000" placeholder="Guantes de nitrilo M (2 cajas)"></textarea></div>
+      <div class="todo fila-chk"><input type="checkbox" id="pUrg"><label for="pUrg" style="margin:0">Urgente</label></div>
+      <div><label for="pPedido">Se pidió el</label><input id="pPedido" type="date"></div>
+      <div><label for="pEsperada">Debe llegar el</label><input id="pEsperada" type="date"></div>
+      <div><label for="pMonto">Monto (opcional)</label><input id="pMonto" inputmode="decimal" maxlength="12" placeholder="$"></div>
+      <div id="filaPEstado"><label for="pEstado">Estado</label>
+        <select id="pEstado">
+          <option value="por_pedir">Por pedir</option><option value="pedido">Pedido, en camino</option>
+          <option value="recibido_parcial">Llegó incompleto</option><option value="recibido">Llegó completo</option><option value="cancelado">Cancelado</option>
+        </select></div>
+      <div class="todo"><label for="pNotas">Notas</label><textarea id="pNotas" maxlength="1000"></textarea></div>
+    </div>
+    <div class="error" id="pError"></div>
+    <div class="meta" id="pMeta"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit">Guardar</button>
+    </div>
+  </form>
+</div>
+
 <datalist id="lPacientes"></datalist>
+<datalist id="lLabs"></datalist>
+<datalist id="lProvs"></datalist>
+<datalist id="lTipos">
+  <option value="Corona"><option value="Corona de zirconia"><option value="Puente"><option value="Prótesis total"><option value="Prótesis parcial">
+  <option value="Guarda oclusal"><option value="Retenedor"><option value="Incrustación"><option value="Carillas"><option value="Aparato ortopédico">
+  <option value="Modelos de estudio">
+</datalist>
 <datalist id="lTrat">
   <option value="Valoración"><option value="Limpieza dental"><option value="Resina"><option value="Extracción">
   <option value="Endodoncia"><option value="Blanqueamiento"><option value="Revisión de brackets"><option value="Colocación de brackets">
@@ -212,7 +301,7 @@ const isoDe = (ymd, hhmm) => new Date(`${ymd}T${hhmm}:00-06:00`).toISOString()
 const fechaHora = (iso) => iso ? new Intl.DateTimeFormat('es-MX', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : ''
 
 // ---------- Estado de la app ----------
-let vista = 'dia', fecha = hoyClinica(), editando = null, citasCache = []
+let seccion = 'agenda', vista = 'dia', fecha = hoyClinica(), editando = null, citasCache = [], trabCache = [], pedCache = [], rolActual = null
 
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg
@@ -247,7 +336,7 @@ function tarjeta(c, conAcciones = false) {
     <div><div class="pac">${esc(c.paciente)} ${c.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(c.tratamiento || 'Sin tratamiento anotado')}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin WhatsApp</span>'}</div></div>
-    <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${etiquetaRecordatorio(c)}</div>
+    <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${etiquetaRecordatorio(c)}${c.trabajos_sin_llegar > 0 && ACTIVAS.includes(c.estado) ? '<span class="eti t-alerta">Trabajo de lab sin llegar</span>' : ''}</div>
     ${conAcciones && ACTIVAS.includes(c.estado) ? `<div class="acciones">
       ${c.estado !== 'confirmada' ? `<button class="btn ok" data-accion="confirmada" data-id="${esc(c.id)}" type="button">✓ Confirmó</button>` : ''}
       <button class="btn peligro" data-accion="cancelada" data-id="${esc(c.id)}" type="button">Canceló</button></div>` : ''}
@@ -257,6 +346,11 @@ function tarjeta(c, conAcciones = false) {
 // ---------- Vistas ----------
 async function pintar() {
   const cont = $('contenido')
+  document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
+  $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
+  $('navCerrados').classList.toggle('oculto', seccion === 'agenda')
+  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido' }[seccion]
+  if (seccion !== 'agenda') { $('navFechas').classList.add('oculto'); await (seccion === 'trabajos' ? pintarTrabajos() : pintarInsumos()); contarAlertas(); return }
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
   $('navFechas').classList.toggle('oculto', vista === 'pendientes')
   const verCanc = $('cCanceladas').checked
@@ -271,10 +365,10 @@ async function pintar() {
       const lunes = sumaDias(fecha, 1 - diaSemana(fecha))
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
       citasCache = await cargar(lunes, sumaDias(lunes, 7))
-      const dias = [0, 1, 2, 3, 4, 5].map((i) => sumaDias(lunes, i))
-      const domingo = sumaDias(lunes, 6)
-      if (citasCache.some((c) => ymdDe(c.inicio) === domingo)) dias.push(domingo)
-      cont.innerHTML = `<div class="semana">${dias.map((d) => {
+      // El doctor atiende de lunes a viernes; sábado o domingo solo aparecen si tienen citas.
+      const dias = [0, 1, 2, 3, 4].map((i) => sumaDias(lunes, i))
+      ;[5, 6].forEach((i) => { const d = sumaDias(lunes, i); if (citasCache.some((c) => ymdDe(c.inicio) === d)) dias.push(d) })
+      cont.innerHTML = `<div class="semana" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && (verCanc || c.estado !== 'cancelada'))
         return `<div class="dia ${d === hoyClinica() ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))} · ${del.length}</h3>
           ${del.map((c) => `<div class="mini ${esc(c.estado)}" data-id="${esc(c.id)}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('') || '<div class="det" style="font-size:12px;color:var(--gris)">—</div>'}</div>`
@@ -297,16 +391,7 @@ async function pintar() {
   } catch (e) {
     cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudo cargar la agenda: ${esc(e.message)}</div>`
   }
-  contarPendientes()
-}
-
-async function contarPendientes() {
-  try {
-    const manana = sumaDias(hoyClinica(), 1)
-    const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
-    const n = lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length
-    $('numPend').textContent = n; $('numPend').classList.toggle('oculto', n === 0)
-  } catch { /* el contador es solo informativo */ }
+  contarAlertas()
 }
 
 async function cargarPacientes() {
@@ -364,8 +449,11 @@ $('fCita').addEventListener('submit', async (e) => {
   if (whats && whats.length !== 10 && whats.length !== 12) { $('cError').textContent = 'El WhatsApp debe tener 10 dígitos.'; return }
   const estadoNuevo = editando ? $('cEstado').value : 'agendada'
   const choques = ACTIVAS.includes(estadoNuevo) ? await empalmes(ymd, hhmm, dur, editando?.id) : []
-  if (choques.length && $('cAviso').classList.contains('oculto')) {
-    $('cAviso').innerHTML = '⚠️ Se empalma con: ' + choques.map((c) => `<b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}`).join(', ') + '. Si está bien así, vuelve a dar <b>Guardar</b>.'
+  const avisos = []
+  if (choques.length) avisos.push('Se empalma con: ' + choques.map((c) => `<b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}`).join(', ') + '.')
+  if (ACTIVAS.includes(estadoNuevo) && diaSemana(ymd) >= 6) avisos.push('Es ' + esc(fechaLarga(ymd)) + ': el consultorio agenda de lunes a viernes.')
+  if (avisos.length && $('cAviso').classList.contains('oculto')) {
+    $('cAviso').innerHTML = '⚠️ ' + avisos.join('<br>⚠️ ') + '<br>Si está bien así, vuelve a dar <b>Guardar</b>.'
     $('cAviso').classList.remove('oculto'); return
   }
   const datos = {
@@ -397,6 +485,14 @@ async function cambiarEstado(id, estado) {
 
 // ---------- Eventos ----------
 $('contenido').addEventListener('click', (e) => {
+  const accT = e.target.closest('[data-acct]')
+  if (accT) { e.stopPropagation(); accionTrabajo(accT.dataset.id, accT.dataset.acct); return }
+  const accP = e.target.closest('[data-accp]')
+  if (accP) { e.stopPropagation(); accionPedido(accP.dataset.id, accP.dataset.accp); return }
+  const it = e.target.closest('[data-trab]')
+  if (it) { abrirTrabajo(trabCache.find((t) => t.id === it.dataset.trab)); return }
+  const ip = e.target.closest('[data-ped]')
+  if (ip) { abrirPedido(pedCache.find((x) => x.id === ip.dataset.ped)); return }
   const acc = e.target.closest('[data-accion]')
   if (acc) { e.stopPropagation(); cambiarEstado(acc.dataset.id, acc.dataset.accion); return }
   const dia = e.target.closest('[data-dia]')
@@ -405,15 +501,278 @@ $('contenido').addEventListener('click', (e) => {
   if (item) abrir(citasCache.find((c) => c.id === item.dataset.id))
 })
 document.querySelectorAll('.pestanas button').forEach((b) => b.addEventListener('click', () => { vista = b.dataset.vista; pintar() }))
+document.querySelectorAll('.secciones button').forEach((b) => b.addEventListener('click', () => { seccion = b.dataset.seccion; $('cCerrados').checked = false; pintar() }))
+$('cCerrados').onchange = pintar
 $('bAnt').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? -7 : -1); pintar() }
 $('bSig').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? 7 : 1); pintar() }
 $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
-$('bNueva').onclick = () => abrir(null)
+$('bNueva').onclick = () => (seccion === 'agenda' ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : abrirPedido(null))
 $('bCerrar').onclick = cerrar
-$('velo').addEventListener('click', (e) => { if (e.target === $('velo')) cerrar() })
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar() })
+const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto') }
+;['velo', 'veloT', 'veloP'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
+document.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrarTodo))
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarTodo() })
 ;['cFecha', 'cHora', 'cDur'].forEach((id) => $(id).addEventListener('change', () => $('cAviso').classList.add('oculto')))
+
+// =====================================================================
+// 2 · Trabajos dentales pendientes (laboratorio)
+// =====================================================================
+const EST_T = { por_enviar:'Por enviar', en_laboratorio:'En laboratorio', recibido:'Ya llegó', entregado:'Colocado', cancelado:'Cancelado' }
+const ABIERTOS_T = ['por_enviar', 'en_laboratorio', 'recibido']
+const fechaMedia = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(ymd + 'T12:00:00Z')) : ''
+
+async function cargarTrabajos(conCerrados) {
+  let q = sb.from('trabajos_dentales').select('*, cita:citas(inicio, estado)').order('entrega_prometida', { nullsFirst: false }).limit(500)
+  if (!conCerrados) q = q.in('estado', ABIERTOS_T)
+  const { data, error } = await q
+  if (error) throw error
+  return data
+}
+
+// Clasifica un trabajo: qué tan urgente es y por qué.
+function situacionTrabajo(t) {
+  const hoy = hoyClinica()
+  const citaDia = t.cita && ['agendada', 'confirmada'].includes(t.cita.estado) ? ymdDe(t.cita.inicio) : null
+  if (!ABIERTOS_T.includes(t.estado)) return { grupo: 'cerrado', clase: 'cerrado', eti: '' }
+  if (t.estado === 'recibido') return { grupo: 'colocar', clase: 'listo', eti: citaDia ? `Se coloca ${fechaMedia(citaDia)}` : 'Falta agendar colocación' }
+  if (citaDia && citaDia <= sumaDias(hoy, 2)) return { grupo: 'riesgo', clase: 'alerta', eti: `La cita es ${citaDia === hoy ? 'hoy' : fechaMedia(citaDia)} y no ha llegado` }
+  if (citaDia && t.entrega_prometida && citaDia < t.entrega_prometida) return { grupo: 'riesgo', clase: 'alerta', eti: 'La cita es antes de la fecha prometida' }
+  if (t.estado === 'en_laboratorio' && t.entrega_prometida && t.entrega_prometida < hoy) return { grupo: 'atrasado', clase: 'alerta', eti: `Atrasado desde ${fechaMedia(t.entrega_prometida)}` }
+  if (t.estado === 'en_laboratorio' && t.entrega_prometida && t.entrega_prometida <= sumaDias(hoy, 1)) return { grupo: 'proximo', clase: 'cuidado', eti: t.entrega_prometida === hoy ? 'Debe llegar hoy' : 'Debe llegar mañana' }
+  if (t.estado === 'por_enviar') return { grupo: 'enviar', clase: 'cuidado', eti: 'Falta mandarlo' }
+  return { grupo: 'lab', clase: '', eti: t.entrega_prometida ? `Prometido ${fechaMedia(t.entrega_prometida)}` : 'Sin fecha prometida' }
+}
+
+function tarjetaTrabajo(t) {
+  const s = situacionTrabajo(t)
+  const puede = rolActual !== 'asistente_virtual'
+  const btn = !puede ? '' : t.estado === 'por_enviar' ? `<button class="btn" data-acct="enviar" data-id="${esc(t.id)}" type="button">📦 Se envió hoy</button>`
+    : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Ya llegó</button>`
+    : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Colocado</button>` : ''
+  return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
+    <div><div class="tit">${esc(t.tipo_trabajo)}${t.pieza ? ' · ' + esc(t.pieza) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
+      <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
+      <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · prometido ' + esc(fechaMedia(t.entrega_prometida)) : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
+    <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
+    ${btn ? `<div class="acciones">${btn}</div>` : ''}
+  </div>`
+}
+
+async function pintarTrabajos() {
+  const cont = $('contenido')
+  $('tSeccion').textContent = 'Trabajos dentales pendientes'; $('tCerrados').textContent = 'Ver colocados y cancelados'
+  try {
+    trabCache = await cargarTrabajos($('cCerrados').checked)
+    const g = (k) => trabCache.filter((t) => situacionTrabajo(t).grupo === k)
+    const bloque = (tit, lista, vacio, contar) => `<div class="seccion">${tit} ${contar ? `<span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span>` : `(${lista.length})`}</div>` +
+      (lista.length ? `<div class="lista">${lista.map(tarjetaTrabajo).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
+    cont.innerHTML = `<div class="nota">Coronas, prótesis, guardas y demás trabajos que esperan al laboratorio. Lo rojo puede afectar una cita: revísalo con el laboratorio y, si no llega, avisa al paciente con tiempo.</div>` +
+      bloque('Pueden afectar una cita', g('riesgo'), 'Ningún trabajo pone en riesgo una cita.', true) +
+      bloque('Atrasados', g('atrasado'), 'Nada atrasado.', true) +
+      bloque('Llegan hoy o mañana', g('proximo'), 'Nada por llegar hoy o mañana.') +
+      bloque('Por mandar al laboratorio', g('enviar'), 'Nada pendiente de mandar.') +
+      bloque('En laboratorio, a tiempo', g('lab'), 'Nada más en laboratorio.') +
+      bloque('Ya llegaron, falta colocar', g('colocar'), 'Nada por colocar.') +
+      ($('cCerrados').checked ? bloque('Colocados y cancelados', g('cerrado'), 'Sin registros.') : '')
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los trabajos: ${esc(e.message)}</div>` }
+}
+
+async function opcionesCita(paciente, actualId) {
+  const hoy = hoyClinica()
+  const { data } = await sb.from('citas').select('id, inicio, paciente, tratamiento, estado')
+    .gte('inicio', inicioDiaUTC(hoy)).lt('inicio', inicioDiaUTC(sumaDias(hoy, 120))).in('estado', ACTIVAS).order('inicio').limit(400)
+  let lista = (data || [])
+  const norm = (s) => String(s || '').trim().toLowerCase()
+  if (paciente) lista = lista.filter((c) => norm(c.paciente) === norm(paciente) || c.id === actualId)
+  $('tCita').innerHTML = '<option value="">Sin cita todavía</option>' + lista.map((c) =>
+    `<option value="${esc(c.id)}">${esc(fechaMedia(ymdDe(c.inicio)))} ${esc(horaDe(c.inicio))} · ${esc(c.paciente)}${c.tratamiento ? ' · ' + esc(c.tratamiento) : ''}</option>`).join('')
+  if (paciente && !lista.length) $('tCita').insertAdjacentHTML('beforeend', '<option value="" disabled>Este paciente no tiene citas próximas</option>')
+}
+
+let editT = null
+async function abrirTrabajo(t) {
+  editT = t || null
+  $('tTitulo').textContent = t ? 'Editar trabajo' : 'Nuevo trabajo'
+  $('filaTEstado').classList.toggle('oculto', !t)
+  $('tError').textContent = ''; $('tAviso').classList.add('oculto')
+  $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
+  $('tLab').value = t?.laboratorio || ''; $('tEnviado').value = t?.enviado_el || ''; $('tPrometida').value = t?.entrega_prometida || ''
+  $('tEstado').value = t?.estado || 'por_enviar'; $('tNotas').value = t?.notas || ''
+  $('tMeta').innerHTML = t ? [`Registrado por ${esc(t.creado_por)} · ${esc(fechaHora(t.creado_en))}`,
+    t.actualizado_por ? `Último cambio: ${esc(t.actualizado_por)} · ${esc(fechaHora(t.actualizado_en))}` : '',
+    t.recibido_en ? `Llegó / se colocó: ${esc(fechaHora(t.recibido_en))}` : ''].filter(Boolean).join('<br>') : ''
+  $('veloT').classList.remove('oculto')
+  await opcionesCita(t?.paciente || '', t?.cita_colocacion_id)
+  $('tCita').value = t?.cita_colocacion_id || ''
+}
+$('tPaciente').addEventListener('change', () => opcionesCita($('tPaciente').value, editT?.cita_colocacion_id))
+
+$('fTrab').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('tError').textContent = ''
+  const enviado = $('tEnviado').value || null, prometida = $('tPrometida').value || null
+  let estado = editT ? $('tEstado').value : (enviado ? 'en_laboratorio' : 'por_enviar')
+  if (prometida && enviado && prometida < enviado) { $('tError').textContent = 'La fecha prometida no puede ser antes del envío.'; return }
+  const sel = $('tCita').selectedOptions[0]
+  if ($('tCita').value && prometida && $('tAviso').classList.contains('oculto')) {
+    const c = (await sb.from('citas').select('inicio').eq('id', $('tCita').value).single()).data
+    if (c && ymdDe(c.inicio) < prometida) {
+      $('tAviso').innerHTML = `⚠️ La cita (${esc(sel.textContent)}) es <b>antes</b> de la fecha prometida por el laboratorio. Si está bien así, vuelve a dar <b>Guardar</b>.`
+      $('tAviso').classList.remove('oculto'); return
+    }
+  }
+  const datos = { paciente: $('tPaciente').value.trim(), tipo_trabajo: $('tTipo').value.trim(), pieza: $('tPieza').value.trim() || null,
+    laboratorio: $('tLab').value.trim() || null, enviado_el: enviado, entrega_prometida: prometida,
+    cita_colocacion_id: $('tCita').value || null, notas: $('tNotas').value.trim() || null, estado }
+  const w = window.__pacientes?.get(datos.paciente); if (!editT && w) datos.whatsapp = w
+  try {
+    const r = editT ? await sb.from('trabajos_dentales').update(datos).eq('id', editT.id).select('id')
+      : await sb.from('trabajos_dentales').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
+    if (r.error) throw r.error
+    if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar trabajos.')
+    $('veloT').classList.add('oculto'); toast(editT ? 'Trabajo actualizado' : 'Trabajo registrado'); pintar(); cargarCatalogos()
+  } catch (err) { $('tError').textContent = 'No se pudo guardar: ' + err.message }
+})
+
+async function accionTrabajo(id, acc) {
+  const cambios = acc === 'enviar' ? { estado: 'en_laboratorio', enviado_el: hoyClinica() }
+    : acc === 'llego' ? { estado: 'recibido' } : { estado: 'entregado' }
+  const t = trabCache.find((x) => x.id === id)
+  if (acc === 'enviar' && !t?.entrega_prometida) {
+    const f = prompt('¿Para qué fecha lo prometió el laboratorio? (AAAA-MM-DD, o deja vacío)', sumaDias(hoyClinica(), 7))
+    if (f === null) return
+    if (f && /^\d{4}-\d{2}-\d{2}$/.test(f.trim())) cambios.entrega_prometida = f.trim()
+  }
+  const { data, error } = await sb.from('trabajos_dentales').update(cambios).eq('id', id).select('id')
+  if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
+  toast({ enviar: 'Marcado como enviado', llego: 'Marcado como recibido', colocado: 'Marcado como colocado' }[acc]); pintar()
+}
+
+// =====================================================================
+// 3 · Pedidos de insumos a proveedores
+// =====================================================================
+const EST_P = { por_pedir:'Por pedir', pedido:'En camino', recibido_parcial:'Llegó incompleto', recibido:'Llegó completo', cancelado:'Cancelado' }
+const ABIERTOS_P = ['por_pedir', 'pedido', 'recibido_parcial']
+const pesos = (n) => n == null ? '' : new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n)
+
+function situacionPedido(p) {
+  const hoy = hoyClinica()
+  if (!ABIERTOS_P.includes(p.estado)) return { grupo: 'cerrado', clase: 'cerrado', eti: EST_P[p.estado] }
+  if (p.estado === 'recibido_parcial') return { grupo: 'incompleto', clase: 'cuidado', eti: 'Llegó incompleto' }
+  if (p.estado === 'pedido' && p.entrega_esperada && p.entrega_esperada < hoy) return { grupo: 'atrasado', clase: 'alerta', eti: `Atrasado desde ${fechaMedia(p.entrega_esperada)}` }
+  if (p.estado === 'por_pedir') return { grupo: 'pedir', clase: p.urgente ? 'alerta' : 'cuidado', eti: p.urgente ? 'Urgente · por pedir' : 'Por pedir' }
+  return { grupo: 'camino', clase: '', eti: p.entrega_esperada ? `Llega ${p.entrega_esperada === hoy ? 'hoy' : fechaMedia(p.entrega_esperada)}` : 'En camino' }
+}
+
+function tarjetaPedido(p) {
+  const s = situacionPedido(p)
+  const puede = rolActual !== 'asistente_virtual'
+  const btns = !puede ? '' : p.estado === 'por_pedir' ? `<button class="btn" data-accp="pedir" data-id="${esc(p.id)}" type="button">🛒 Ya se pidió</button>`
+    : ['pedido', 'recibido_parcial'].includes(p.estado) ? `<button class="btn ok" data-accp="completo" data-id="${esc(p.id)}" type="button">✓ Llegó completo</button>` +
+      (p.estado === 'pedido' ? `<button class="btn" data-accp="parcial" data-id="${esc(p.id)}" type="button">Llegó incompleto</button>` : '') : ''
+  return `<div class="item ${s.clase}" data-ped="${esc(p.id)}">
+    <div><div class="tit">${esc(p.proveedor)} ${p.urgente && ABIERTOS_P.includes(p.estado) ? '<span class="eti t-alerta">URGENTE</span>' : ''} ${p.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
+      <div class="det">${esc(p.articulos)}</div>
+      <div class="det">${p.pedido_el ? 'Pedido ' + esc(fechaMedia(p.pedido_el)) : 'Sin pedir'}${p.entrega_esperada ? ' · debe llegar ' + esc(fechaMedia(p.entrega_esperada)) : ''}${p.monto != null ? ' · ' + esc(pesos(p.monto)) : ''}</div></div>
+    <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'cerrado' ? 't-neutro' : 't-info'}">${esc(s.eti)}</span></div>
+    ${btns ? `<div class="acciones">${btns}</div>` : ''}
+  </div>`
+}
+
+async function pintarInsumos() {
+  const cont = $('contenido')
+  $('tSeccion').textContent = 'Pedidos de insumos a proveedores'; $('tCerrados').textContent = 'Ver recibidos y cancelados'
+  try {
+    let q = sb.from('pedidos_insumos').select('*').order('urgente', { ascending: false }).order('entrega_esperada', { nullsFirst: false }).limit(500)
+    if (!$('cCerrados').checked) q = q.in('estado', ABIERTOS_P)
+    const { data, error } = await q; if (error) throw error
+    pedCache = data
+    const g = (k) => pedCache.filter((p) => situacionPedido(p).grupo === k)
+    const bloque = (tit, lista, vacio, contar) => `<div class="seccion">${tit} ${contar ? `<span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span>` : `(${lista.length})`}</div>` +
+      (lista.length ? `<div class="lista">${lista.map(tarjetaPedido).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
+    cont.innerHTML = `<div class="nota">Lo que hay que pedir y lo que está en camino. Al llegar, márcalo como completo o incompleto para no perder el faltante.</div>` +
+      bloque('Atrasados', g('atrasado'), 'Ningún pedido atrasado.', true) +
+      bloque('Por pedir', g('pedir'), 'Nada por pedir.', true) +
+      bloque('Llegaron incompletos', g('incompleto'), 'Nada incompleto.') +
+      bloque('En camino', g('camino'), 'Nada en camino.') +
+      ($('cCerrados').checked ? bloque('Recibidos y cancelados', g('cerrado'), 'Sin registros.') : '')
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los pedidos: ${esc(e.message)}</div>` }
+}
+
+let editP = null
+function abrirPedido(p) {
+  editP = p || null
+  $('pTitulo').textContent = p ? 'Editar pedido' : 'Nuevo pedido'
+  $('filaPEstado').classList.toggle('oculto', !p)
+  $('pError').textContent = ''
+  $('pProv').value = p?.proveedor || ''; $('pArt').value = p?.articulos || ''; $('pUrg').checked = !!p?.urgente
+  $('pPedido').value = p?.pedido_el || ''; $('pEsperada').value = p?.entrega_esperada || ''
+  $('pMonto').value = p?.monto ?? ''; $('pEstado').value = p?.estado || 'por_pedir'; $('pNotas').value = p?.notas || ''
+  $('pMeta').innerHTML = p ? [`Registrado por ${esc(p.creado_por)} · ${esc(fechaHora(p.creado_en))}`,
+    p.actualizado_por ? `Último cambio: ${esc(p.actualizado_por)} · ${esc(fechaHora(p.actualizado_en))}` : '',
+    p.recibido_en ? `Recibido: ${esc(fechaHora(p.recibido_en))}` : ''].filter(Boolean).join('<br>') : ''
+  $('veloP').classList.remove('oculto'); setTimeout(() => $('pProv').focus(), 50)
+}
+
+$('fPed').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('pError').textContent = ''
+  const montoTxt = $('pMonto').value.replace(/[$,\s]/g, '')
+  if (montoTxt && !/^\d+(\.\d{1,2})?$/.test(montoTxt)) { $('pError').textContent = 'El monto debe ser un número, por ejemplo 1250.50'; return }
+  const pedido = $('pPedido').value || null
+  const datos = { proveedor: $('pProv').value.trim(), articulos: $('pArt').value.trim(), urgente: $('pUrg').checked,
+    pedido_el: pedido, entrega_esperada: $('pEsperada').value || null, monto: montoTxt ? Number(montoTxt) : null,
+    notas: $('pNotas').value.trim() || null, estado: editP ? $('pEstado').value : (pedido ? 'pedido' : 'por_pedir') }
+  try {
+    const r = editP ? await sb.from('pedidos_insumos').update(datos).eq('id', editP.id).select('id')
+      : await sb.from('pedidos_insumos').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
+    if (r.error) throw r.error
+    if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar pedidos.')
+    $('veloP').classList.add('oculto'); toast(editP ? 'Pedido actualizado' : 'Pedido registrado'); pintar(); cargarCatalogos()
+  } catch (err) { $('pError').textContent = 'No se pudo guardar: ' + err.message }
+})
+
+async function accionPedido(id, acc) {
+  const cambios = acc === 'pedir' ? { estado: 'pedido', pedido_el: hoyClinica() } : acc === 'completo' ? { estado: 'recibido' } : { estado: 'recibido_parcial' }
+  if (acc === 'pedir') {
+    const f = prompt('¿Para cuándo debe llegar? (AAAA-MM-DD, o deja vacío)', sumaDias(hoyClinica(), 3))
+    if (f === null) return
+    if (f && /^\d{4}-\d{2}-\d{2}$/.test(f.trim())) cambios.entrega_esperada = f.trim()
+  }
+  if (acc === 'parcial') {
+    const p = pedCache.find((x) => x.id === id)
+    const falta = prompt('¿Qué faltó?', '')
+    if (falta === null) return
+    if (falta.trim()) cambios.notas = [p?.notas, `Faltó (${hoyClinica()}): ${falta.trim()}`].filter(Boolean).join('\n').slice(0, 1000)
+  }
+  const { data, error } = await sb.from('pedidos_insumos').update(cambios).eq('id', id).select('id')
+  if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
+  toast({ pedir: 'Marcado como pedido', completo: 'Marcado como recibido', parcial: 'Marcado como incompleto' }[acc]); pintar()
+}
+
+// ---------- Contadores de las pestañas ----------
+async function contarAlertas() {
+  const pon = (id, n) => { $(id).textContent = n; $(id).classList.toggle('oculto', !n) }
+  try {
+    const manana = sumaDias(hoyClinica(), 1)
+    const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
+    pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
+  } catch { /* solo informativo */ }
+  try {
+    const t = await cargarTrabajos(false)
+    pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
+  } catch { /* solo informativo */ }
+  try {
+    const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
+    pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length)
+  } catch { /* solo informativo */ }
+}
+
+async function cargarCatalogos() {
+  const [l, p] = await Promise.all([sb.from('trabajos_dentales').select('laboratorio').limit(1000), sb.from('pedidos_insumos').select('proveedor').limit(1000)])
+  const uni = (arr, k) => [...new Set((arr || []).map((r) => r[k]).filter(Boolean))].sort()
+  $('lLabs').innerHTML = uni(l.data, 'laboratorio').map((x) => `<option value="${esc(x)}">`).join('')
+  $('lProvs').innerHTML = uni(p.data, 'proveedor').map((x) => `<option value="${esc(x)}">`).join('')
+}
 
 // ---------- Sesión ----------
 async function entrar() {
@@ -426,9 +785,10 @@ async function entrar() {
     $('vAcceso').classList.remove('oculto'); return
   }
   $('quien').textContent = user.email
+  rolActual = rol
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
-  pintar(); cargarPacientes()
+  pintar(); cargarPacientes(); cargarCatalogos()
 }
 
 $('fAcceso').addEventListener('submit', async (e) => {
@@ -440,7 +800,7 @@ $('fAcceso').addEventListener('submit', async (e) => {
 $('bSalir').onclick = async () => { await sb.auth.signOut(); location.reload() }
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
-setInterval(() => { if (!document.hidden && $('velo').classList.contains('oculto') && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+setInterval(() => { if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto')) pintar() })
 
 entrar()
