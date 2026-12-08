@@ -264,6 +264,7 @@
       <img class="logo" src="logo-consultorio.png" alt="Alejandro Hernández · Ortodoncia y ortopedia dentofacial">
       <div class="titulo"></div>
       <div class="quien"><span id="quien"></span><div class="version" data-version></div></div>
+      <button id="bMiPin" type="button" class="oculto">PIN</button>
       <button id="bSalir" type="button">Salir</button>
     </div>
     <nav class="secciones">
@@ -359,6 +360,24 @@
 </div>
 
 <!-- Formulario de pedido de insumos -->
+<div class="velo oculto" id="veloPin">
+  <form class="hoja" id="fPin" autocomplete="off">
+    <h2 id="pinTitulo">Cambiar mi PIN</h2>
+    <p id="pinNota" class="det" style="margin:0 0 10px;color:var(--gris);font-size:13px"></p>
+    <div class="campos">
+      <div class="todo" id="filaPinActual"><label for="pinActual">PIN actual</label><input id="pinActual" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"></div>
+      <div><label for="pinNuevo">PIN nuevo (6 dígitos)</label><input id="pinNuevo" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></div>
+      <div><label for="pinRepite">Repite el PIN nuevo</label><input id="pinRepite" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></div>
+    </div>
+    <p class="det" style="font-size:12px;color:var(--gris)">No uses números seguidos (123456), repetidos (111111) ni tu fecha de nacimiento. No lo compartas: el PIN dice quién hizo cada cambio.</p>
+    <div class="error" id="pinError" role="alert"></div>
+    <div class="acciones-hoja" style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn prim" type="submit" id="bPinGuardar">Guardar PIN</button>
+      <button class="btn" type="button" id="bPinCancelar">Cancelar</button>
+    </div>
+  </form>
+</div>
+
 <div class="velo oculto" id="veloP">
   <form class="hoja" id="fPed">
     <h2 id="pTitulo">Nuevo pedido</h2>
@@ -407,7 +426,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.9.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.10.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1141,18 +1160,50 @@ async function cargarCatalogos() {
 async function entrar() {
   const { data: { user } } = await sb.auth.getUser()
   if (!user) { $('vApp').classList.add('oculto'); $('vAcceso').classList.remove('oculto'); return }
-  const { data: rol, error } = await sb.rpc('mi_rol')
+  const { data: acc, error } = await sb.rpc('mi_acceso')
+  const rol = acc?.rol
   if (error || !rol) {
     await sb.auth.signOut()
     $('aError').textContent = 'Tu cuenta no tiene acceso a la agenda del consultorio.'
     $('vAcceso').classList.remove('oculto'); return
   }
-  $('quien').textContent = user.email
+  $('quien').textContent = acc.nombre || user.email
+  $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   rolActual = rol
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   pintar(); cargarPacientes(); cargarCatalogos()
+  if (acc.debe_cambiar_pin) abrirCambioPin(true)
 }
+
+// ---------- Cambio de PIN ----------
+let pinRecienUsado = ''
+function abrirCambioPin(obligatorio) {
+  const tengoActual = obligatorio && pinRecienUsado
+  $('pinTitulo').textContent = obligatorio ? 'Elige tu PIN' : 'Cambiar mi PIN'
+  $('pinNota').textContent = obligatorio ? 'Entraste con un PIN temporal. Elige uno que solo tú conozcas.' : ''
+  $('filaPinActual').classList.toggle('oculto', !!tengoActual)
+  $('pinActual').value = tengoActual ? pinRecienUsado : ''
+  $('pinNuevo').value = ''; $('pinRepite').value = ''; $('pinError').textContent = ''
+  $('bPinCancelar').classList.toggle('oculto', obligatorio)
+  $('veloPin').classList.remove('oculto'); (tengoActual ? $('pinNuevo') : $('pinActual')).focus()
+}
+$('bMiPin').onclick = () => abrirCambioPin(false)
+$('bPinCancelar').onclick = () => $('veloPin').classList.add('oculto')
+$('fPin').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('pinError').textContent = ''
+  const actual = $('pinActual').value.trim(), nuevo = $('pinNuevo').value.trim()
+  if (!/^[0-9]{6}$/.test(actual)) { $('pinError').textContent = 'Escribe tu PIN actual (6 dígitos).'; return }
+  if (!/^[0-9]{6}$/.test(nuevo)) { $('pinError').textContent = 'El PIN nuevo debe tener 6 dígitos.'; return }
+  if (nuevo !== $('pinRepite').value.trim()) { $('pinError').textContent = 'Los dos PIN nuevos no coinciden.'; return }
+  $('bPinGuardar').disabled = true
+  try {
+    const { error } = await sb.rpc('cambiar_mi_pin', { p_actual: actual, p_nuevo: nuevo })
+    if (error) { $('pinError').textContent = error.message; return }
+    pinRecienUsado = ''
+    $('veloPin').classList.add('oculto'); toast('Listo: desde ahora entras con tu PIN nuevo')
+  } finally { $('bPinGuardar').disabled = false }
+})
 
 // ---------- Entrada con PIN ----------
 let pin = '', enviandoPin = false
@@ -1178,7 +1229,7 @@ async function entrarConPin() {
     }
     const r = await sb.auth.signInWithPassword({ email: data.email, password: pin })
     if (r.error) throw new Error('No se pudo entrar. Intenta de nuevo.')
-    pin = ''; pintarPuntos(); entrar()
+    pinRecienUsado = pin; pin = ''; pintarPuntos(); entrar()
   } catch (e) {
     $('aError').textContent = e.message
     const p = $('modoPin').querySelector('.puntos'); p.classList.remove('mal'); void p.offsetWidth; p.classList.add('mal')
