@@ -173,6 +173,15 @@
   .tabla-cump .fc span:not(:first-child) { text-align:center; font-variant-numeric:tabular-nums; }
   .tabla-cump .enc { border-top:0; font-size:11px; color:var(--gris); font-weight:600; }
   .tabla-cump .ok { color:var(--verde); font-weight:700; } .tabla-cump .mal { color:var(--rojo); font-weight:700; }
+  .tabla-tipo .ft { display:grid; grid-template-columns:minmax(120px,1.3fr) minmax(120px,2fr) 60px 80px 60px; gap:8px; align-items:center; padding:7px 0; border-top:1px solid #EEF2F3; font-size:13px; }
+  .tabla-tipo .enc { border-top:0; font-size:11px; color:var(--gris); font-weight:600; }
+  .tabla-tipo .ft > span:nth-child(n+3) { text-align:right; font-variant-numeric:tabular-nums; }
+  .tabla-tipo .nom i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .tabla-tipo .barra-t { display:flex; align-items:center; gap:6px; } .tabla-tipo .barra-t .riel { flex:1; background:#EEF2F3; border-radius:4px; height:12px; overflow:hidden; }
+  .tabla-tipo .barra-t .llena { display:block; height:100%; border-radius:0 4px 4px 0; min-width:2px; }
+  .tabla-tipo .barra-t b { min-width:18px; text-align:right; } .tabla-tipo small { color:var(--gris); font-weight:400; }
+  .tabla-tipo .mal { color:var(--rojo); font-weight:700; }
+  @media (max-width:760px) { .tabla-tipo .ft { grid-template-columns:1.2fr 1.6fr 64px; } .tabla-tipo .col-h, .tabla-tipo .col-c { display:none; } }
   .grupo-asis { border-top:1px solid #EEF2F3; padding:6px 0; }
   .grupo-asis summary { font-weight:700; font-size:13px; cursor:pointer; padding:4px 0; }
   .grupo-asis .num-g { display:inline-block; min-width:22px; text-align:center; border-radius:10px; padding:0 6px; font-size:12px; margin-left:4px; }
@@ -451,7 +460,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.12.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.13.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1163,6 +1172,35 @@ function rangoPeriodo(p) {
   return { desde: antMes(primeroMes), hasta: primeroMes, nombre: 'Mes pasado' }
 }
 
+/** Indicadores por tipo de tratamiento: citas, horas, inasistencias y cancelaciones. El color sigue al tipo, no al lugar. */
+function panelPorTipo(citas, nombrePeriodo) {
+  const ahora = Date.now()
+  const filas = [...CATEGORIAS, SIN_CAT].map((cat) => {
+    const del = citas.filter((c) => categoria(c.tratamiento).k === cat.k)
+    const vivas = del.filter((c) => c.estado !== 'cancelada')
+    const marcadas = vivas.filter((c) => ['asistio', 'no_asistio'].includes(c.estado))
+    const no = marcadas.filter((c) => c.estado === 'no_asistio').length
+    return { cat, n: vivas.length, min: vivas.reduce((s, c) => s + (c.duracion_min || 0), 0),
+             canc: del.length - vivas.length, no, marcadas: marcadas.length,
+             porVenir: vivas.filter((c) => new Date(c.inicio).getTime() > ahora).length }
+  }).filter((f) => f.n || f.canc).sort((a, b) => b.n - a.n || b.min - a.min)
+  const total = filas.reduce((s, f) => s + f.n, 0) || 1
+  const maxN = Math.max(1, ...filas.map((f) => f.n))
+  if (!filas.length) return `<div class="panel"><h4>Por tipo de cita · ${esc(nombrePeriodo.toLowerCase())}</h4><div class="det" style="color:var(--gris)">Sin citas en este periodo.</div></div>`
+  return `<div class="panel"><h4>Por tipo de cita · ${esc(nombrePeriodo.toLowerCase())}</h4>
+    <div class="tabla-tipo" role="table">
+      <div class="ft enc" role="row"><span>Tipo</span><span>Citas</span><span class="col-h">Horas</span><span>No asistió</span><span class="col-c">Cancel.</span></div>
+      ${filas.map((f) => `<div class="ft" role="row" title="${f.n} citas (${Math.round((f.n / total) * 100)}%) · ${(f.min / 60).toFixed(1)} h · ${f.porVenir} por venir">
+        <span class="nom"><i style="background:${f.cat.c}"></i>${esc(f.cat.n)}</span>
+        <span class="barra-t"><span class="riel"><span class="llena" style="width:${(f.n / maxN) * 100}%;background:${f.cat.c}"></span></span><b>${f.n}</b><small>${Math.round((f.n / total) * 100)}%</small></span>
+        <span class="col-h">${(f.min / 60).toFixed(1)}</span>
+        <span class="${f.no ? 'mal' : ''}">${f.marcadas ? `${f.no} <small>de ${f.marcadas}</small>` : '—'}</span>
+        <span class="col-c">${f.canc || '—'}</span></div>`).join('')}
+    </div>
+    <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">El tipo sale de lo escrito en "Tratamiento". Lo que no se reconoce cuenta como "Otro / sin anotar". "No asistió" solo cuenta citas ya marcadas.</div>
+  </div>`
+}
+
 /** Reporte de asistencia del periodo: primero las que falta marcar (con botones), luego quién no asistió y quién sí. */
 function reporteAsistencia(pasadas, nombrePeriodo) {
   const fila = (c, botones) => `<div class="fila-asis" data-id="${esc(c.id)}">
@@ -1245,6 +1283,7 @@ async function pintarIndicadores() {
           <div>${esc(fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
           <div class="val">${x.p}% · ${x.n} cita${x.n === 1 ? '' : 's'}</div></div>`).join('') : '<div class="det" style="color:var(--gris)">Sin citas en este periodo.</div>'}
       </div>
+      ${panelPorTipo(citas, r.nombre)}
       <div class="panel"><h4>¿ALEX mandó los avisos? · ${esc(r.nombre.toLowerCase())}</h4>
         <div class="tabla-cump" role="table">
           <div class="fc enc" role="row"><span>Aviso</span><span>Enviado</span><span>No registrado</span><span>Falló</span><span>Por enviar</span></div>
