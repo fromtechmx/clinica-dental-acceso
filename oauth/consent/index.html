@@ -8,19 +8,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --navy:#0C1E3E; --cian:#00C8D7; --lima:#B5E61D; --gris:#5B6475; --rojo:#C0392B; }
+  :root { --navy:#134656; --cian:#1F7F78; --gris:#5B6772; --rojo:#C0392B; }
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
          font-family:Montserrat, system-ui, sans-serif; background:#F3F5F9; color:var(--navy); padding:16px; }
   .card { background:#fff; width:100%; max-width:420px; border-radius:14px; box-shadow:0 8px 30px rgba(12,30,62,.12); overflow:hidden; }
-  .top { background:var(--navy); color:#fff; padding:18px 22px; }
-  .top b { display:block; font-size:18px; } .top span { font-size:12px; opacity:.8; }
+  .top { background:#fff; color:var(--navy); padding:18px 22px 14px; text-align:center; border-bottom:4px solid transparent; border-image:linear-gradient(90deg,#0088B8 0 25%,#E06808 25% 50%,#38A020 50% 75%,#882890 75%) 1; }
+  .top img { width:200px; max-width:80%; display:block; margin:0 auto 8px; }
+  .top b { display:block; font-size:16px; } .top span { font-size:12px; color:var(--gris); }
   .body { padding:22px; }
   h1 { font-size:18px; margin:0 0 6px; } p { font-size:14px; color:var(--gris); line-height:1.5; margin:6px 0; }
   label { display:block; font-size:13px; font-weight:600; margin:14px 0 4px; }
   input { width:100%; padding:11px 12px; border:1px solid #CCD3DE; border-radius:8px; font:inherit; font-size:15px; }
   button { width:100%; padding:12px; border:0; border-radius:8px; font:inherit; font-weight:700; font-size:15px; cursor:pointer; margin-top:16px; }
-  .ok { background:var(--cian); color:var(--navy); } .no { background:#fff; color:var(--rojo); border:1px solid var(--rojo); margin-top:10px; }
+  .ok { background:var(--cian); color:#fff; } .no { background:#fff; color:var(--rojo); border:1px solid var(--rojo); margin-top:10px; }
   button:disabled { opacity:.6; cursor:wait; }
   .caja { background:#F3F5F9; border-radius:8px; padding:12px; font-size:13px; margin:14px 0; }
   .caja div { margin:3px 0; } .caja b { color:var(--navy); }
@@ -32,7 +33,7 @@
 </head>
 <body>
 <div class="card">
-  <div class="top"><b>Consultorio Dental · Agenda</b><span>Acceso para asistentes conectados</span></div>
+  <div class="top"><img src="logo-consultorio.png" alt="Alejandro Hernández · Ortodoncia y ortopedia dentofacial"><b>Agenda del consultorio</b><span>Acceso para asistentes conectados</span></div>
   <div class="body">
     <div id="cargando"><p>Cargando…</p></div>
 
