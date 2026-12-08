@@ -193,6 +193,10 @@
   .buscador { width:100%; margin:4px 0 10px; }
   .cand { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #EEF2F3; }
   .cand:first-of-type { border-top:0; }
+  .tel-pais { display:flex; gap:6px; }
+  @media (max-width:760px) { .campo-tel { grid-column:1 / -1; } }
+  .tel-pais select { width:auto; flex:none; padding-left:8px; padding-right:4px; }
+  .tel-pais input { flex:1; min-width:0; }
   .trat-checks { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; }
   .trat-checks label { display:flex; align-items:center; gap:7px; margin:0; padding:7px 9px; border:1px solid var(--linea); border-radius:8px;
     font-size:13px; font-weight:500; color:var(--navy); cursor:pointer; background:#fff; user-select:none; }
@@ -360,7 +364,7 @@
       <div><label for="cFecha">Fecha</label><input id="cFecha" type="date" required></div>
       <div><label for="cHora">Hora</label><input id="cHora" type="time" step="300" required></div>
       <div class="todo"><label for="cPaciente">Paciente</label><input id="cPaciente" list="lPacientes" required maxlength="120" autocomplete="off"></div>
-      <div><label for="cWhats">WhatsApp (10 dígitos)</label><input id="cWhats" inputmode="tel" maxlength="20" placeholder="3951234567"></div>
+      <div class="campo-tel"><label for="cWhats">WhatsApp</label><div class="tel-pais"><select id="cPais" aria-label="País del WhatsApp"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select><input id="cWhats" inputmode="tel" maxlength="20" placeholder="10 dígitos"></div></div>
       <div><label for="cDur">Duración</label>
         <select id="cDur">
           <option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option>
@@ -500,7 +504,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.14.1', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.15.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -572,11 +576,18 @@ function etiquetaRecordatorio(c) {
   return `<span class="eti r-si">ALEX avisó · ${esc(mismoDia ? horaDe(c.ultimo_recordatorio_en) : fechaHora(c.ultimo_recordatorio_en))}</span>`
 }
 
+// Los números se guardan con país: +52XXXXXXXXXX (México) o +1XXXXXXXXXX (EE. UU.). 10 dígitos sueltos = México (datos viejos).
+function separarTel(t) {
+  const s = String(t || '').trim(), d = s.replace(/\D/g, '')
+  if (s.startsWith('+1') && d.length === 11) return { pais: '+1', num: d.slice(1) }
+  if (d.length === 12 && d.startsWith('52')) return { pais: '+52', num: d.slice(2) }
+  if (d.length === 10) return { pais: '+52', num: d }
+  return null
+}
 function linkWhats(num) {
-  const d = String(num || '').replace(/\D/g, '')
-  if (d.length < 10) return ''
-  const intl = d.length === 10 ? '52' + d : d
-  return `<a class="wa" href="https://wa.me/${intl}" target="_blank" rel="noopener" onclick="event.stopPropagation()">WhatsApp ${esc(d.slice(-10))}</a>`
+  const t = separarTel(num); if (!t) return ''
+  const intl = t.pais.slice(1) + t.num
+  return `<a class="wa" href="https://wa.me/${intl}" target="_blank" rel="noopener" onclick="event.stopPropagation()">WhatsApp ${esc(fmtTel(t.pais + t.num))}</a>`
 }
 
 // ---------- Avisos de ALEX: confirmación, 24 h y 2 h ----------
@@ -809,19 +820,22 @@ async function pintar() {
 }
 
 // Nombres para autocompletar: primero el catálogo de pacientes (con sus otros nombres), luego los de citas anteriores.
-// Al elegir un nombre se llena el WhatsApp (solo números de México: la cita guarda 10 dígitos).
+// Al elegir un nombre se llena el WhatsApp con su país (+52 o +1).
 let catalogo = []   // v_pacientes activos
 const claveN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+px$/, '').replace(/\s+/g, ' ').trim()
-const tel10 = (t) => (t && t.startsWith('+52') ? t.slice(3) : null)
-const fmtTel = (t) => !t ? '' : t.startsWith('+52') ? t.slice(3).replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : t.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2 $3')
+const fmtTel = (t) => !t ? '' : t.startsWith('+52') ? t.slice(3).replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : t.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '🇺🇸 +1 $1 $2 $3')
+function ponerWhats(t) {
+  const x = separarTel(t)
+  $('cPais').value = x ? x.pais : '+52'; $('cWhats').value = x ? x.num : (t || '')
+}
 async function cargarPacientes() {
   const vistos = new Map()
   try {
     const { data: cat } = await sb.from('v_pacientes').select('id, nombre, telefono, otros_nombres').eq('activo', true).order('nombre')
     catalogo = cat || []
     catalogo.forEach((p) => {
-      vistos.set(p.nombre, tel10(p.telefono))
-      String(p.otros_nombres || '').split(', ').filter(Boolean).forEach((a) => { if (!vistos.has(a)) vistos.set(a, tel10(p.telefono)) })
+      vistos.set(p.nombre, p.telefono)
+      String(p.otros_nombres || '').split(', ').filter(Boolean).forEach((a) => { if (!vistos.has(a)) vistos.set(a, p.telefono) })
     })
   } catch { catalogo = [] }
   const { data } = await sb.from('citas').select('paciente, whatsapp').order('creado_en', { ascending: false }).limit(1000)
@@ -840,7 +854,7 @@ function abrir(cita) {
   $('cFecha').value = cita ? ymdDe(cita.inicio) : (vista === 'pendientes' ? sumaDias(hoyClinica(), 1) : fecha)
   $('cHora').value = cita ? hhmmDe(cita.inicio) : ''
   $('cPaciente').value = cita?.paciente || ''
-  $('cWhats').value = cita?.whatsapp || ''
+  ponerWhats(cita?.whatsapp)
   $('cDur').value = String(cita?.duracion_min || 45) // consulta estándar: 45 min
   if (![...$('cDur').options].some((o) => o.value === $('cDur').value)) $('cDur').insertAdjacentHTML('beforeend', `<option value="${cita.duracion_min}">${cita.duracion_min} min</option>`), ($('cDur').value = String(cita.duracion_min))
   ponerTratamientos(cita?.tratamiento)
@@ -868,21 +882,24 @@ async function empalmes(ymd, hhmm, dur, idPropio) {
 
 $('cPaciente').addEventListener('change', () => {
   const w = window.__pacientes?.get($('cPaciente').value)
-  if (w && !$('cWhats').value) $('cWhats').value = w
+  if (w && !$('cWhats').value) ponerWhats(w)
   $('cAviso').classList.add('oculto')
 })
 $('cAviso').addEventListener('click', (e) => {
   const u = e.target.closest('[data-usarpac]'); if (!u) return
   const [n, t] = u.dataset.usarpac.split('|')
-  $('cPaciente').value = n; if (t) $('cWhats').value = t
+  $('cPaciente').value = n; if (t) ponerWhats(t)
   $('cAviso').classList.add('oculto'); toast('Paciente elegido del catálogo')
 })
 
 $('fCita').addEventListener('submit', async (e) => {
   e.preventDefault(); $('cError').textContent = ''
   const ymd = $('cFecha').value, hhmm = $('cHora').value, dur = Number($('cDur').value)
-  const whats = $('cWhats').value.replace(/\D/g, '')
-  if (whats && whats.length !== 10 && whats.length !== 12) { $('cError').textContent = 'El WhatsApp debe tener 10 dígitos.'; return }
+  // Si escriben la lada en el campo (+1…, 52…), manda sobre el selector
+  const crudo = $('cWhats').value.trim()
+  const tx = !crudo ? null : separarTel(crudo.startsWith('+') ? crudo : (crudo.replace(/\D/g, '').length === 10 ? $('cPais').value + crudo : crudo))
+  if (crudo && !tx) { $('cError').textContent = 'El WhatsApp debe tener 10 dígitos (elige +52 México o +1 EE. UU.).'; return }
+  const whats = tx ? tx.pais + tx.num : null
   const estadoNuevo = editando ? $('cEstado').value : 'agendada'
   const choques = ACTIVAS.includes(estadoNuevo) ? await empalmes(ymd, hhmm, dur, editando?.id) : []
   const avisos = []
@@ -895,7 +912,7 @@ $('fCita').addEventListener('submit', async (e) => {
     try { parecidos = (await sb.rpc('buscar_paciente', { p_nombre: nombreCita, p_telefono: whats || null })).data || [] } catch { parecidos = [] }
     if (parecidos.length) avisos.push('Ese nombre no está en el catálogo, pero hay pacientes parecidos:' + parecidos.slice(0, 4).map((p) =>
       `<div class="cand"><span><b>${esc(p.nombre)}</b> ${p.telefono ? '· ' + esc(fmtTel(p.telefono)) : '· sin teléfono'} <small>(${p.coincide_por === 'telefono' ? 'mismo teléfono' : p.coincide_por === 'nombre_y_telefono' ? 'mismo nombre y teléfono' : 'nombre parecido'})</small></span>
-        <button class="btn" type="button" data-usarpac="${esc(p.nombre)}|${esc(tel10(p.telefono) || '')}">Usar</button></div>`).join('') +
+        <button class="btn" type="button" data-usarpac="${esc(p.nombre)}|${esc(p.telefono || '')}">Usar</button></div>`).join('') +
       'Si es <b>otra persona</b>, deja el nombre como está: se registrará y quedará marcada para revisar en <b>5 · Pacientes</b>.')
   }
   if (avisos.length && $('cAviso').classList.contains('oculto')) {
@@ -904,7 +921,7 @@ $('fCita').addEventListener('submit', async (e) => {
   }
   const datos = {
     inicio: isoDe(ymd, hhmm), duracion_min: dur, paciente: $('cPaciente').value.trim(),
-    whatsapp: whats ? whats.slice(-10) : null, tratamiento: leerTratamientos(), notas: $('cNotas').value.trim() || null,
+    whatsapp: whats, tratamiento: leerTratamientos(), notas: $('cNotas').value.trim() || null,
   }
   $('bGuardar').disabled = true
   try {
