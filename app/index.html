@@ -182,6 +182,8 @@
   .fila-asis .trat { font-size:12px; color:var(--gris); } .fila-asis .trat i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; }
   .fila-asis .bot { display:flex; gap:6px; } .fila-asis .bot .btn { padding:6px 10px; font-size:13px; }
   @media (max-width:760px) { .fila-asis { grid-template-columns:1fr; gap:4px; } .fila-asis .bot .btn { flex:1; min-height:42px; } }
+  .pase { background:#FFF4E0; border:1px solid #F3D29A; color:#6B3A00; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45; margin-bottom:10px; }
+  .pase .btn { margin-left:6px; padding:5px 10px; font-size:13px; }
   .c-pend { background:#FFF4E0; color:var(--ambar); } .c-env { background:#E3F4EA; color:var(--verde); } .c-fallo { background:#FDECEA; color:var(--rojo); }
 
   /* Botón flotante */
@@ -449,7 +451,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.11.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.12.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -688,10 +690,13 @@ async function pintar() {
       const turnosN = (HORARIO[diaSemana(fecha)] || []).length
       const ppm = ppmQueCabe(minutosTurnos(fecha, lado), 70 + (lado ? 22 : (turnosN - 1) * 30))
       const hd = horarioDia(fecha, citasCache, ppm, lado)
-      cont.innerHTML = `${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
-        ${avisoFuera(hd.fuera)}${hd.html}
-        <div class="seccion">Detalle de las citas (${vis.length})</div>
+      if (pendientesPase.porDia?.[fecha]) vis.sort((x, y) => (ACTIVAS.includes(y.estado) - ACTIVAS.includes(x.estado)) || (x.inicio < y.inicio ? -1 : 1))   // primero las que falta marcar
+      const detalle = `<div class="seccion">Detalle de las citas (${vis.length})</div>
         ${vis.length ? `<div class="lista">${vis.map((c) => tarjeta(c)).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
+      const horario = `${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
+        ${avisoFuera(hd.fuera)}${hd.html}`
+      // En un día de pase de lista primero van las citas por marcar; si no, primero el horario
+      cont.innerHTML = avisoPase() + (pendientesPase.porDia?.[fecha] ? detalle + horario : horario + detalle)
     } else if (vista === 'semana') {
       const lunes = sumaDias(fecha, 1 - diaSemana(fecha))
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
@@ -709,7 +714,7 @@ async function pintar() {
       const notas = []
       if (!semanaPasada && dias.length < 6) notas.push(`No se muestran los días que ya pasaron. Para revisarlos usa la vista <b>Día</b>.`)
       if (enDomingo.length) notas.push(`Hay ${enDomingo.length} cita${enDomingo.length === 1 ? '' : 's'} el domingo (fuera del horario): <a href="#" data-dia="${domingo}">ver domingo</a>.`)
-      cont.innerHTML = `${leyenda()}${notas.length ? `<div class="nota" style="margin-bottom:8px">${notas.join(' ')}</div>` : ''}
+      cont.innerHTML = `${avisoPase()}${leyenda()}${notas.length ? `<div class="nota" style="margin-bottom:8px">${notas.join(' ')}</div>` : ''}
         ${semanaPasada ? '<div class="nota" style="margin-bottom:8px">Esta semana ya pasó: se muestra solo la lista de citas.</div>' : ''}
         <div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && c.estado !== 'cancelada')
@@ -823,13 +828,49 @@ $('fCita').addEventListener('submit', async (e) => {
   } finally { $('bGuardar').disabled = false }
 })
 
+// ---------- Pase de lista: días anteriores con citas sin marcar ----------
+// La app abre en el día anterior con citas sin "Asistió"/"No asistió" y se queda ahí hasta marcarlas todas.
+const DIAS_ATRAS_PASE = 14
+let pendientesPase = { dias: [], total: 0 }
+async function revisarPaseDeLista() {
+  const hoy = hoyClinica()
+  const { data, error } = await sb.from('v_agenda').select('inicio, estado')
+    .gte('inicio', inicioDiaUTC(sumaDias(hoy, -DIAS_ATRAS_PASE))).lt('inicio', inicioDiaUTC(hoy)).in('estado', ACTIVAS)
+  if (error) return pendientesPase
+  const porDia = {}
+  for (const c of data || []) { const d = ymdDe(c.inicio); porDia[d] = (porDia[d] || 0) + 1 }
+  const dias = Object.keys(porDia).sort().reverse()        // el más reciente primero (el día anterior de citas)
+  pendientesPase = { dias, porDia, total: (data || []).length }
+  return pendientesPase
+}
+const fechaInicial = () => pendientesPase.dias[0] || hoyClinica()
+
+function avisoPase() {
+  const p = pendientesPase
+  if (!p.total) return ''
+  if (seccion === 'agenda' && vista === 'dia' && p.porDia?.[fecha]) {
+    const otros = p.total - p.porDia[fecha]
+    return `<div class="pase"><b>Pase de lista de ${esc(fechaLarga(fecha))}:</b> faltan ${p.porDia[fecha]} cita${p.porDia[fecha] === 1 ? '' : 's'} por marcar como Asistió o No asistió.
+      La agenda se queda en este día hasta terminar.${otros ? ` Después siguen ${otros} de días anteriores.` : ''}</div>`
+  }
+  return `<div class="pase">Faltan <b>${p.total}</b> cita${p.total === 1 ? '' : 's'} de días anteriores por marcar asistencia.
+    <button class="btn" type="button" data-irpase="1">Ir al pase de lista</button></div>`
+}
+
 async function cambiarEstado(id, estado) {
   const c = citasCache.find((x) => x.id === id)
   if (estado === 'no_asistio' && !confirm(`¿${c?.paciente || 'El paciente'} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c?.paciente || 'este paciente'}?`)) return
   const { data, error } = await sb.from('citas').update({ estado }).eq('id', id).select('id')
   if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
-  toast({ confirmada: 'Marcada como confirmada', cancelada: 'Marcada como cancelada', asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió' }[estado]); pintar()
+  toast({ confirmada: 'Marcada como confirmada', cancelada: 'Marcada como cancelada', asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió' }[estado])
+  const antes = pendientesPase.porDia?.[fecha] || 0
+  await revisarPaseDeLista()
+  if (seccion === 'agenda' && vista === 'dia' && antes && !pendientesPase.porDia?.[fecha]) {
+    toast(`Listo: asistencia de ${fechaLarga(fecha)} completa`)
+    fecha = fechaInicial()
+  }
+  pintar()
 }
 
 // ---------- Eventos ----------
@@ -847,6 +888,7 @@ $('contenido').addEventListener('click', (e) => {
   const lib = e.target.closest('[data-libre]')
   if (lib) { const [d, hh, libresMin] = lib.dataset.libre.split('|'); abrir(null); $('cFecha').value = d; $('cHora').value = hh
     if (Number(libresMin) < DUR_ESTANDAR) toast(`Ojo: en ese espacio solo hay ${libresMin} min libres`); return }
+  if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
   if (per) { periodo = per.dataset.periodo; pintar(); return }
   const dia = e.target.closest('[data-dia]')
@@ -1259,6 +1301,7 @@ async function entrar() {
   rolActual = rol
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
+  await revisarPaseDeLista(); fecha = fechaInicial()
   pintar(); cargarPacientes(); cargarCatalogos()
   if (acc.debe_cambiar_pin) abrirCambioPin(true)
 }
@@ -1350,7 +1393,7 @@ setInterval(async () => {
 }, 60000)
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
-setInterval(() => { if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+setInterval(() => { revisarPaseDeLista(); if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
 let tRedim; window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(() => { if (!$('vApp').classList.contains('oculto') && seccion === 'agenda') pintar() }, 300) })
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto')) pintar() })
 
