@@ -362,7 +362,8 @@
     <h2 id="fTitulo">Nueva cita</h2>
     <div class="campos">
       <div><label for="cFecha">Fecha</label><input id="cFecha" type="date" required></div>
-      <div><label for="cHora">Hora</label><input id="cHora" type="time" step="300" required></div>
+      <div><label for="cHora">Hora <small style="font-weight:400;color:var(--gris)">(solo libres)</small></label><select id="cHora" required><option value="">Elige la fecha</option></select>
+        <input id="cHoraOtra" type="time" step="300" class="oculto" style="margin-top:6px" aria-label="Otra hora"></div>
       <div class="todo"><label for="cPaciente">Paciente</label><input id="cPaciente" list="lPacientes" required maxlength="120" autocomplete="off"></div>
       <div class="campo-tel"><label for="cWhats">WhatsApp</label><div class="tel-pais"><select id="cPais" aria-label="País del WhatsApp"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select><input id="cWhats" inputmode="tel" maxlength="20" placeholder="10 dígitos"></div></div>
       <div><label for="cDur">Duración</label>
@@ -504,7 +505,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.15.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.16.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -845,6 +846,52 @@ async function cargarPacientes() {
 }
 const enCatalogo = (nombre) => { const k = claveN(nombre); return catalogo.some((p) => claveN(p.nombre) === k || String(p.otros_nombres || '').split(', ').some((a) => claveN(a) === k)) }
 
+// ---------- Horarios libres para el formulario ----------
+// La lista de horas solo ofrece inicios donde cabe la duración elegida, dentro del horario del consultorio,
+// sin encimarse con citas activas y (si es hoy) sin horas que ya pasaron. "Otra hora…" queda como salida
+// para casos que Liz o el doctor autoricen (encimada o fuera de horario); esas siguen pasando por los avisos de siempre.
+let horaDeseada = ''
+const aHHMM = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+async function llenarHoras() {
+  const sel = $('cHora'), ymd = $('cFecha').value, dur = Number($('cDur').value) || 45
+  const n = (llenarHoras.n = (llenarHoras.n || 0) + 1)
+  const quiero = horaDeseada || (sel.value && sel.value !== '__otra' ? sel.value : '')
+  sel.innerHTML = '<option value="">Buscando horarios…</option>'
+  let citas = []
+  if (ymd) { try { citas = (await cargar(ymd, sumaDias(ymd, 1))).filter((c) => c.id !== editando?.id && ACTIVAS.includes(c.estado)) } catch { citas = [] } }
+  if (n !== llenarHoras.n) return // llegó otra consulta más nueva
+  const ocup = citas.map((c) => { const a = aMin(hhmmDe(c.inicio)); return [a, a + c.duracion_min] })
+  const ahora = ymd === hoyClinica() ? aMin(hhmmDe(new Date().toISOString())) : -1
+  const turnos = ymd ? (HORARIO[diaSemana(ymd)] || []) : []
+  const grupos = turnos.map(([a, b], i) => {
+    const ini = aMin(a), fin = aMin(b), cand = new Set()
+    for (let m = ini; m + dur <= fin; m += 15) cand.add(m)
+    ocup.forEach(([, e]) => { if (e > ini && e + dur <= fin) cand.add(e) }) // justo al terminar otra cita
+    const libres = [...cand].sort((x, y) => x - y).filter((m) => m >= ahora && !ocup.some(([s, e]) => s < m + dur && m < e))
+    return { nombre: turnos.length > 1 ? (i === 0 ? 'Mañana' : 'Tarde') : 'Horario', libres }
+  })
+  const total = grupos.reduce((s, g) => s + g.libres.length, 0)
+  const txt = (m) => horaDe(isoDe(ymd, aHHMM(m)))
+  const hay = grupos.some((g) => g.libres.some((m) => aHHMM(m) === quiero))
+  let html = `<option value="">${!ymd ? 'Elige la fecha' : !turnos.length ? 'El consultorio no abre ese día' : total ? `Elige la hora (${total} libres)` : `Sin horarios libres de ${dur} min`}</option>`
+  if (quiero && !hay && editando) html += `<option value="${quiero}">${esc(txt(aMin(quiero)))} · hora actual de la cita</option>`
+  html += grupos.filter((g) => g.libres.length).map((g) => `<optgroup label="${g.nombre}">` +
+    g.libres.map((m) => `<option value="${aHHMM(m)}">${esc(txt(m))}</option>`).join('') + '</optgroup>').join('')
+  html += '<option value="__otra">Otra hora (encimada o fuera de horario)…</option>'
+  sel.innerHTML = html
+  sel.value = quiero && (hay || editando) ? quiero : ''
+  if (quiero && !hay && !editando) toast('Esa hora ya no está libre: elige otra')
+  horaDeseada = ''
+  mostrarHoraOtra()
+}
+function mostrarHoraOtra() {
+  const otra = $('cHora').value === '__otra'
+  $('cHoraOtra').classList.toggle('oculto', !otra); $('cHoraOtra').required = otra
+}
+$('cHora').addEventListener('change', () => { mostrarHoraOtra(); if ($('cHora').value === '__otra') $('cHoraOtra').focus() })
+;['cFecha', 'cDur'].forEach((id) => $(id).addEventListener('change', () => llenarHoras()))
+const horaElegida = () => ($('cHora').value === '__otra' ? $('cHoraOtra').value : $('cHora').value)
+
 // ---------- Formulario ----------
 function abrir(cita) {
   editando = cita || null
@@ -852,12 +899,13 @@ function abrir(cita) {
   $('filaEstado').classList.toggle('oculto', !cita)
   $('cAviso').classList.add('oculto'); $('cError').textContent = ''
   $('cFecha').value = cita ? ymdDe(cita.inicio) : (vista === 'pendientes' ? sumaDias(hoyClinica(), 1) : fecha)
-  $('cHora').value = cita ? hhmmDe(cita.inicio) : ''
+  horaDeseada = cita ? hhmmDe(cita.inicio) : ''; $('cHoraOtra').value = ''
   $('cPaciente').value = cita?.paciente || ''
   ponerWhats(cita?.whatsapp)
   $('cDur').value = String(cita?.duracion_min || 45) // consulta estándar: 45 min
   if (![...$('cDur').options].some((o) => o.value === $('cDur').value)) $('cDur').insertAdjacentHTML('beforeend', `<option value="${cita.duracion_min}">${cita.duracion_min} min</option>`), ($('cDur').value = String(cita.duracion_min))
   ponerTratamientos(cita?.tratamiento)
+  llenarHoras()
   $('cEstado').value = cita?.estado || 'agendada'
   $('cNotas').value = cita?.notas || ''
   $('cMeta').innerHTML = cita ? [
@@ -894,7 +942,8 @@ $('cAviso').addEventListener('click', (e) => {
 
 $('fCita').addEventListener('submit', async (e) => {
   e.preventDefault(); $('cError').textContent = ''
-  const ymd = $('cFecha').value, hhmm = $('cHora').value, dur = Number($('cDur').value)
+  const ymd = $('cFecha').value, hhmm = horaElegida(), dur = Number($('cDur').value)
+  if (!hhmm) { $('cError').textContent = 'Elige la hora.'; return }
   // Si escriben la lada en el campo (+1…, 52…), manda sobre el selector
   const crudo = $('cWhats').value.trim()
   const tx = !crudo ? null : separarTel(crudo.startsWith('+') ? crudo : (crudo.replace(/\D/g, '').length === 10 ? $('cPais').value + crudo : crudo))
@@ -1000,7 +1049,7 @@ $('contenido').addEventListener('click', (e) => {
   const acc = e.target.closest('[data-accion]')
   if (acc) { e.stopPropagation(); cambiarEstado(acc.dataset.id, acc.dataset.accion); return }
   const lib = e.target.closest('[data-libre]')
-  if (lib) { const [d, hh, libresMin] = lib.dataset.libre.split('|'); abrir(null); $('cFecha').value = d; $('cHora').value = hh
+  if (lib) { const [d, hh, libresMin] = lib.dataset.libre.split('|'); abrir(null); $('cFecha').value = d; horaDeseada = hh; llenarHoras()
     if (Number(libresMin) < DUR_ESTANDAR) toast(`Ojo: en ese espacio solo hay ${libresMin} min libres`); return }
   if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
