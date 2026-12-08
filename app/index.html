@@ -34,8 +34,10 @@
   @media (max-width:560px) { .barra .logo { height:44px; } }
   .barra { display:flex; align-items:center; gap:10px; padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left)); max-width:1100px; margin:0 auto; }
   .barra .titulo { font-weight:700; font-size:15px; flex:1; color:var(--navy); }
-  .barra .quien { font-size:12px; opacity:.8; }
-  @media (max-width:560px) { .barra .quien { display:none; } .barra .titulo { font-size:15px; } }
+  .barra .quien { font-size:12px; opacity:.8; text-align:right; }
+  .version { font-size:11px; color:var(--gris); margin-top:2px; }
+  .acceso .version { text-align:center; margin-top:14px; }
+  @media (max-width:560px) { .barra .quien #quien { display:none; } .barra .titulo { font-size:15px; } }
   .barra button { background:transparent; color:var(--navy); border:1px solid #C9D3D6; border-radius:8px; padding:6px 10px; cursor:pointer; font-size:13px; }
   .pestanas { display:flex; gap:4px; padding:0 10px; max-width:1100px; margin:0 auto; overflow-x:auto; }
   .pestanas button { background:transparent; border:0; color:var(--gris); padding:10px 12px; cursor:pointer; font-weight:600; border-bottom:3px solid transparent; white-space:nowrap; }
@@ -230,6 +232,7 @@
     <input id="aPass" type="password" autocomplete="current-password" required>
     <button class="btn prim" type="submit">Entrar</button>
     <div class="error" id="aError"></div>
+    <div class="version" data-version></div>
   </form>
 </section>
 
@@ -239,7 +242,7 @@
     <div class="barra">
       <img class="logo" src="logo-consultorio.png" alt="Alejandro Hernández · Ortodoncia y ortopedia dentofacial">
       <div class="titulo"></div>
-      <div class="quien" id="quien"></div>
+      <div class="quien"><span id="quien"></span><div class="version" data-version></div></div>
       <button id="bSalir" type="button">Salir</button>
     </div>
     <nav class="secciones">
@@ -381,6 +384,10 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 // Clave PUBLICABLE (hecha para ir en páginas web). La seguridad la ponen las reglas (RLS) de la base.
 const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publishable_5h44H2c1oOfNwWO5vBGuhA_59cZwxYW')
 const TZ = 'America/Mexico_City'
+// Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
+// 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
+const VERSION = '0.8.0', VERSION_FECHA = '8 dic 2026'
+document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
 // Horario del consultorio (memoria de Zapia, nov 2026): L–V 9:00–14:00 y 16:30–20:00; sábado 9:00–14:00.
