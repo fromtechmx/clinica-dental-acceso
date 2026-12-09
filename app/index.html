@@ -202,6 +202,17 @@
   .tel-pais input { flex:1; min-width:0; }
   .previo { grid-column:1 / -1; background:#F1F8FA; border-left:3px solid var(--cian); border-radius:6px; padding:6px 10px; font-size:13px; line-height:1.35; }
   .previo small { color:var(--gris); }
+  .k-grupo { border:1px solid var(--linea); border-radius:10px; margin-bottom:6px; background:#fff; }
+  .k-grupo > summary { cursor:pointer; padding:9px 12px; font-weight:700; display:flex; justify-content:space-between; gap:8px; }
+  .k-grupo > summary .k-nsel { color:var(--cian); font-weight:700; }
+  .k-cuadros { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; padding:0 8px 8px; }
+  .k-cuadro { position:relative; text-align:left; border:1.5px solid #B7C6CA; background:#fff; border-radius:8px; padding:8px 9px; cursor:pointer; font:inherit; color:var(--navy); display:flex; flex-direction:column; gap:2px; min-height:58px; }
+  .k-cuadro b { font-size:15px; } .k-cuadro span { font-size:13px; line-height:1.2; } .k-cuadro small { color:#B45A00; font-size:11px; }
+  .k-cuadro.sel { border-color:var(--cian); background:#E8F6F9; box-shadow:0 0 0 1px var(--cian) inset; }
+  .k-cuadro .k-cant { position:absolute; top:6px; right:6px; background:var(--cian); color:#fff; border-radius:10px; min-width:20px; text-align:center; font-size:12px; font-weight:700; padding:0 6px; display:none; }
+  .k-cuadro.sel .k-cant { display:block; }
+  .k-barra { position:sticky; bottom:0; z-index:2; background:#fff; border-top:2px solid var(--cian); margin:12px -2px 0; padding:8px 4px; display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; box-shadow:0 -4px 8px rgba(19,70,86,.08); }
+  .k-barra .k-gran { font-size:20px; font-weight:800; }
   .k-fila { display:grid; grid-template-columns:1fr auto 84px auto; gap:6px 8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--linea); }
   .k-fila .k-n { grid-column:1 / -1; font-weight:600; }
   .k-fila .k-q { display:flex; align-items:center; gap:8px; } .k-fila .k-q .btn { padding:4px 10px; }
@@ -493,10 +504,8 @@
       <div class="todo"><label for="kTel">WhatsApp (opcional)</label>
         <div style="display:flex;gap:6px"><select id="kPais" style="width:112px;flex:none"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select>
           <input id="kTel" type="tel" inputmode="tel" placeholder="10 dígitos" style="flex:1;min-width:0"></div></div>
-      <div class="todo" id="kSug"></div>
-      <div class="todo" id="kAgregarFila"><label for="kConcepto">Agregar tratamiento (puedes agregar varios)</label>
-        <div style="display:flex;gap:6px"><select id="kConcepto" style="flex:1;min-width:0"></select>
-          <input id="kCant" type="number" min="1" max="99" value="1" style="width:70px;flex:none" aria-label="Cantidad"><button class="btn" type="button" id="kAgregar">Agregar</button></div></div>
+      <div class="todo" id="kAgregarFila"><label>Tratamientos (toca los cuadros para agregar; puedes elegir varios y se van sumando)</label>
+        <div id="kCuadros"></div></div>
       <div class="todo" id="kLista"></div>
       <div class="todo"><label for="kDesc">Descuento (monto o %, por ejemplo 150 o 10%)</label><input id="kDesc" inputmode="decimal" maxlength="10" placeholder="Sin descuento"></div>
       <div class="todo" id="kTotales"></div>
@@ -511,6 +520,7 @@
         <div class="det" id="kAntSug" style="margin-top:4px"></div></div>
       <div class="todo"><label for="kNotas">Notas</label><textarea id="kNotas" maxlength="300"></textarea></div>
     </div>
+    <div class="k-barra" id="kBarra"></div>
     <div class="error" id="kError"></div>
     <div class="meta" id="kMeta"></div>
     <div class="pie-hoja">
@@ -562,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.21.1', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.21.2', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1971,14 +1981,7 @@ function mostrarCobro() {
   const t = c.whatsapp ? separarTel(c.whatsapp) : null
   $('kPais').value = t?.pais === '+1' ? '+1' : '+52'; $('kTel').value = t ? t.num : ''
   $('kDesc').value = c.descuentoTxt; $('kNotas').value = c.notas
-  // selector de conceptos agrupado por tipo; los sugeridos por el tratamiento de la cita van arriba
-  const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
-  $('kConcepto').innerHTML = '<option value="">Elige un tratamiento de la lista…</option>' + grupos.map((g) =>
-    `<optgroup label="${esc(g)}">${preciosCache.filter((p) => (p.grupo || 'Otros') === g).map((p) => `<option value="${esc(p.id)}">${esc(p.concepto)} — ${esc(pesos(Number(p.precio)))}${p.por_validar ? ' (precio por validar)' : ''}</option>`).join('')}</optgroup>`).join('')
-  const gs = gruposDeTrat(c.tratamientos)
-  const sug = gs.size ? preciosCache.filter((p) => gs.has(p.grupo)) : []
-  $('kSug').innerHTML = sug.length && !anulado ? `<label class="det" style="display:block;margin-bottom:4px">Sugeridos según el tratamiento de la cita (toca para agregar)</label>
-    <div style="display:flex;flex-wrap:wrap;gap:6px">${sug.map((p) => `<button type="button" class="btn" style="padding:6px 10px;font-size:13px" data-ksug="${esc(p.id)}">+ ${esc(p.concepto)} · ${esc(pesos(Number(p.precio)))}</button>`).join('')}</div>` : ''
+  pintarCuadros()
   $('kAgregarFila').classList.toggle('oculto', anulado)
   $('kPagar').classList.toggle('oculto', anulado)
   $('bCobAnular').classList.toggle('oculto', !c.id || anulado)
@@ -2012,6 +2015,30 @@ function pintarCobroForm() {
   $('kAntSug').innerHTML = tt.ant > 0 && tt.pagado < tt.ant ? `Anticipo sugerido por la lista: <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
   if (notas.length) $('kAntSug').innerHTML += `<div style="margin-top:4px">${notas.map(esc).join('<br>')}</div>`
   if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = tt.saldo
+  const n = c.conceptos.reduce((a, x) => a + x.cantidad, 0)
+  $('kBarra').classList.toggle('oculto', !c.conceptos.length && !c.pagos.length)
+  $('kBarra').innerHTML = `<span>${n} tratamiento${n === 1 ? '' : 's'}${tt.d ? ' · descuento ' + esc(pesos(tt.d)) : ''}${tt.pagado ? ' · pagado ' + esc(pesos(tt.pagado)) : ''}</span><span class="k-gran">Total ${esc(pesos(tt.total))}${tt.pagado ? ` <small style="font-size:13px;font-weight:600;color:${tt.saldo > 0.004 ? 'var(--rojo)' : 'var(--verde)'}">${tt.saldo > 0.004 ? 'saldo ' + esc(pesos(tt.saldo)) : 'pagado ✓'}</small>` : ''}</span>`
+  actualizarCuadros()
+}
+function pintarCuadros() {   // cuadros por tipo de tratamiento; los sugeridos por el tratamiento de la cita van primero y abiertos
+  const gs = gruposDeTrat(cobro.tratamientos)
+  const caja = (p) => `<button type="button" class="k-cuadro" data-kcuadro="${esc(p.id)}"><span class="k-cant"></span><span>${esc(p.concepto)}</span><b>${esc(pesos(Number(p.precio)))}</b>${p.por_validar ? '<small>precio por validar</small>' : ''}</button>`
+  const sug = gs.size ? preciosCache.filter((p) => gs.has(p.grupo)) : []
+  const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
+  const det = (tit, lista, abierto, extra = '') => `<details class="k-grupo" ${abierto ? 'open' : ''}><summary><span>${esc(tit)}</span><span class="k-nsel"></span></summary><div class="k-cuadros">${lista.map(caja).join('')}</div></details>${extra}`
+  $('kCuadros').innerHTML = (sug.length ? det('Sugeridos según el tratamiento de la cita', sug, true) : '') +
+    grupos.map((g) => det(g, preciosCache.filter((p) => (p.grupo || 'Otros') === g), !sug.length && grupos.indexOf(g) === 0)).join('')
+}
+function actualizarCuadros() {   // marca los cuadros elegidos y su cantidad sin repintar (así los grupos abiertos se quedan abiertos)
+  const cant = new Map(cobro.conceptos.map((x) => [x.concepto, x.cantidad]))
+  document.querySelectorAll('#kCuadros .k-cuadro').forEach((b) => {
+    const p = preciosCache.find((q) => q.id === b.dataset.kcuadro), n = cant.get(p?.concepto) || 0
+    b.classList.toggle('sel', n > 0); b.querySelector('.k-cant').textContent = '×' + n
+  })
+  document.querySelectorAll('#kCuadros .k-grupo').forEach((g) => {
+    const n = [...g.querySelectorAll('.k-cuadro.sel')].length
+    g.querySelector('.k-nsel').textContent = n ? `${n} elegido${n === 1 ? '' : 's'}` : ''
+  })
 }
 function agregarConcepto(precioId, cant = 1) {
   const p = preciosCache.find((x) => x.id === precioId)
@@ -2025,19 +2052,13 @@ function agregarConcepto(precioId, cant = 1) {
 $('veloC').addEventListener('click', async (e) => {
   const q = (s) => e.target.closest(s)
   let b
-  if ((b = q('[data-ksug]'))) agregarConcepto(b.dataset.ksug)
+  if ((b = q('[data-kcuadro]'))) agregarConcepto(b.dataset.kcuadro)
   else if ((b = q('[data-kmas]'))) { const x = cobro.conceptos[Number(b.dataset.kmas)]; x.cantidad = Math.min(99, x.cantidad + 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kmenos]'))) { const x = cobro.conceptos[Number(b.dataset.kmenos)]; x.cantidad = Math.max(1, x.cantidad - 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kquitar]'))) { const [x] = cobro.conceptos.splice(Number(b.dataset.kquitar), 1); if (x.id) cobro.borrar.push(x.id); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kusarant]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.max(tt.ant - tt.pagado, 0)); $('kAnt').checked = true }
   else if ((b = q('[data-kanupago]'))) anularPago(b.dataset.kanupago)
 })
-$('kAgregar').onclick = () => {
-  const id = $('kConcepto').value
-  if (!id) { toast('Elige primero un tratamiento de la lista'); return }
-  const n = Math.min(99, Math.max(1, parseInt($('kCant').value, 10) || 1))
-  agregarConcepto(id, n); $('kCant').value = '1'; $('kConcepto').value = ''
-}
 $('veloC').addEventListener('input', (e) => {
   const pr = e.target.closest('[data-kprecio]')
   if (pr) {
