@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.22.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.22.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1762,6 +1762,8 @@ async function pintarIndicadores() {
     try { trabAlert = (await cargarTrabajos(false)).filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length } catch {}
     try { const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P); pedAlert = (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length } catch {}
 
+    let dinero = ''
+    if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
     cont.innerHTML = `
       <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado']]
         .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
@@ -1776,6 +1778,7 @@ async function pintarIndicadores() {
         ${kpi(trabAlert, 'Trabajos en riesgo o atrasados', 'Ver sección 2', trabAlert > 0)}
         ${kpi(pedAlert, 'Pedidos atrasados o urgentes', 'Ver sección 3', pedAlert > 0)}
       </div>
+      ${dinero}
       <div class="panel"><h4>Ocupación por día · ${esc(r.nombre.toLowerCase())}</h4>
         ${filasDias.length ? filasDias.map((x) => `<div class="barra-fila" title="${x.n} citas · ${x.p}% del horario">
           <div>${esc(fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
@@ -1937,9 +1940,48 @@ async function ingresoPosible() {
     const cobrado = r2((rp.data || []).filter((x) => ymdDe(x.fecha) >= p.ini && ymdDe(x.fecha) <= p.fin).reduce((s, x) => s + Number(x.monto), 0))
     return `<tr><td>${esc(p.t)}</td><td><b>${esc(pesos(cobrado))}</b></td><td>${est.length ? esc(rangoPesos(lo, hi)) : '—'}</td><td>${est.length} de ${cit.length}</td></tr>`
   }).join('')
-  return `<div class="nota"><b>Ingreso estimado</b>
+  return `<div class="panel"><h4>Ingreso · semana / mes / año</h4>
     <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:13px"><thead><tr style="text-align:left;color:var(--gris)"><th>Periodo</th><th>Cobrado</th><th>Por cobrar (estimado)</th><th>Citas con estimado</th></tr></thead><tbody>${filas}</tbody></table>
     <div class="det" style="font-size:12px;margin-top:6px">Es aproximado, no es ingreso confirmado: toma 1 de cada tratamiento anotado en las citas ya agendadas que faltan por atender en el periodo. Las citas sin tratamiento anotado o con tratamiento "por definir" (prótesis, urgencia, ortodoncia) no suman, y lo que aún no se agenda tampoco; por eso el mes y el año se van llenando con el tiempo.</div></div>`
+}
+// Bloque de dinero de Indicadores (solo recepción y doctor): tarjetas del periodo elegido, tabla semana/mes/año, cobrado por día, por forma de pago y por tipo.
+async function bloqueIngresos(r, citas, filasDias, ahora) {
+  await cargarPrecios()
+  const ini = inicioDiaUTC(r.desde), fin = inicioDiaUTC(r.hasta)
+  const [rp, rv, tabla] = await Promise.all([
+    sb.from('pagos').select('monto, forma, fecha, cobro_id').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).limit(5000),
+    sb.from('v_cobros').select('id, estado').gte('creado_en', ini).lt('creado_en', fin).limit(2000),
+    ingresoPosible().catch(() => '')])
+  if (rp.error) throw rp.error
+  if (rv.error) throw rv.error
+  const pagos = rp.data || [], cobIds = (rv.data || []).filter((x) => x.estado !== 'anulado').map((x) => x.id)
+  let conc = []
+  if (cobIds.length) {
+    const rc = await sb.from('cobro_conceptos').select('concepto, cantidad, precio_unitario').in('cobro_id', cobIds).limit(5000)
+    if (rc.error) throw rc.error
+    conc = rc.data || []
+  }
+  const cobrado = r2(pagos.reduce((s, x) => s + Number(x.monto), 0)), nCob = new Set(pagos.map((x) => x.cobro_id)).size
+  const est = citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_cal && new Date(c.inicio).getTime() > ahora).map(estimadoCita).filter((e) => e.items.length)
+  const lo = r2(est.reduce((s, e) => s + e.min, 0)), hi = r2(est.reduce((s, e) => s + e.max, 0))
+  const porDiaP = {}; for (const x of pagos) { const d = ymdDe(x.fecha); porDiaP[d] = r2((porDiaP[d] || 0) + Number(x.monto)) }
+  const dias = [...new Set([...(periodo.startsWith('semana') ? filasDias.map((f) => f.d) : []), ...Object.keys(porDiaP)])].sort()
+  const maxD = Math.max(1, ...dias.map((d) => porDiaP[d] || 0))
+  const porForma = Object.entries(FORMAS).map(([k, v]) => `${v} <b>${esc(pesos(r2(pagos.filter((x) => x.forma === k).reduce((s, x) => s + Number(x.monto), 0))))}</b>`).join(' · ')
+  const tipos = {}; for (const x of conc) { const g = precioDe(x.concepto)?.grupo || x.concepto; tipos[g] = r2((tipos[g] || 0) + x.cantidad * Number(x.precio_unitario)) }
+  const listaT = Object.entries(tipos).sort((a, b) => b[1] - a[1]), maxT = Math.max(1, ...listaT.map((t) => t[1]))
+  const barra = (n, v, mx, txt) => `<div class="barra-fila"><div>${esc(n)}</div><div class="riel"><div class="llena" style="width:${Math.round(v / mx * 100)}%"></div></div><div class="val">${esc(txt)}</div></div>`
+  return `<div class="kpis">
+      <div class="kpi"><div class="v">${esc(pesos(cobrado))}</div><div class="t">Cobrado · ${esc(r.nombre.toLowerCase())}</div><div class="s">${nCob} cobro${nCob === 1 ? '' : 's'} con pago</div></div>
+      <div class="kpi"><div class="v" style="font-size:${est.length ? '20px' : 'inherit'}">${est.length ? esc(rangoPesos(lo, hi)) : '—'}</div><div class="t">Por cobrar (estimado)</div><div class="s">${est.length ? `${est.length} cita${est.length === 1 ? '' : 's'} pendiente${est.length === 1 ? '' : 's'} con tratamiento anotado` : 'Sin citas pendientes con estimado en este periodo'}</div></div>
+    </div>
+    ${tabla}
+    <div class="panel"><h4>Cobrado por día · ${esc(r.nombre.toLowerCase())}</h4>
+      ${dias.length ? dias.map((d) => barra(fechaCorta(d), porDiaP[d] || 0, maxD, pesos(porDiaP[d] || 0))).join('') : '<div class="det" style="color:var(--gris)">Sin pagos en este periodo.</div>'}
+      <div class="det" style="margin-top:8px">Por forma de pago: ${porForma}</div></div>
+    <div class="panel"><h4>Por tipo de tratamiento · ${esc(r.nombre.toLowerCase())}</h4>
+      ${listaT.length ? listaT.map(([g, v]) => barra(g, v, maxT, pesos(v))).join('') : '<div class="det" style="color:var(--gris)">Sin cobros en este periodo.</div>'}
+      <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">Suma de los conceptos de los cobros hechos en el periodo, antes de descuentos. Los cobros anulados no cuentan.</div></div>`
 }
 async function pintarCobros() {
   const cont = $('contenido')
@@ -1964,8 +2006,7 @@ async function pintarCobros() {
       <div class="der"><b>${esc(pesos(Number(c.total)))}</b>${c.estado === 'anulado' ? '<span class="eti e-cancelada">Anulado</span>' : Number(c.saldo) > 0.004 ? `<span class="eti t-alerta">Saldo ${esc(pesos(Number(c.saldo)))}</span>` : '<span class="eti e-asistio">Pagado ✓</span>'}</div></div>`
     const bloque = (tit, lista, vacio) => `<div class="seccion">${tit} (${lista.length})</div>` + (lista.length ? `<div class="lista">${lista.map(tarj).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
     pon('numCob', porCobrar.length)
-    const posible = await ingresoPosible().catch(() => '')
-    cont.innerHTML = posible + `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
+    cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
       Por cobrar en total: <b>${esc(pesos(deuda))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
       bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
       (anulados.length ? bloque('Anulados', anulados, '') : '')
