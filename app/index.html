@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.21.2', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.22.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -624,6 +624,7 @@ const fechaHora = (iso) => iso ? new Intl.DateTimeFormat('es-MX', { timeZone: TZ
 
 // ---------- Estado de la app ----------
 let seccion = 'agenda', vista = 'dia', fecha = hoyClinica(), editando = null, citasCache = [], trabCache = [], pedCache = [], rolActual = null
+const puedeCobrar = () => ['recepcion', 'doctor'].includes(rolActual)   // cobros, precios y previo: solo Liz y el doctor (también lo exige la base de datos)
 
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg
@@ -1811,7 +1812,7 @@ async function contarAlertas() {
     const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
     pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length)
   } catch { /* solo informativo */ }
-  if (rolActual !== 'asistente_virtual') {
+  if (puedeCobrar()) {
     try {
       const { count } = await sb.from('v_cobros').select('id', { count: 'exact', head: true }).eq('estado', 'abierto').gt('saldo', 0)
       pon('numCob', count || 0)
@@ -1834,12 +1835,12 @@ async function cargarCatalogos() {
 
 // ---------- Cobros ----------
 // Precios en la tabla `precios`; cobros por cita o SIN cita (paciente que llega sin agenda); varios tratamientos con cantidad;
-// descuento (monto o %), pagos/abonos (efectivo, tarjeta, transferencia) y ticket en PDF para mandar por WhatsApp.
+// descuento (monto o %), pagos/abonos (efectivo, tarjeta, transferencia) y ticket en PDF solo para registro y control (no se manda por WhatsApp).
 // Solo recepción, doctor y admin. Un pago no se borra: se anula con motivo.
 const FORMAS = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' }
 const ANTES_TRAT = { resina: 'Obturación', endodoncia: 'Curación' }
 const GRUPOS_DE = { 'Revisión de brackets': ['Revisión de brackets', 'Ortodoncia'], 'Colocación de brackets': ['Colocación de brackets', 'Ortodoncia'] }
-const TICKET = { nombre: 'Consultorio Dental', doctor: 'Dr. Alejandro Hernández', lugar: 'San Juan de los Lagos, Jalisco', direccion: '', telefono: '' }   // dirección y teléfono: pendientes de confirmar
+const TICKET = { nombre: 'Consultorio Dental', doctor: 'Dr. Alejandro Hernández', lugar: 'San Juan de los Lagos, Jalisco', direccion: 'Av. Las Palmas 26, Col. Centro, C.P. 47000', telefono: '395 785 0782' }
 let preciosCache = [], cobro = null, cobPorCita = new Map(), cobroGuardando = false
 const r2 = (n) => Math.round(Number(n) * 100) / 100
 async function cargarPrecios() {
@@ -1862,14 +1863,14 @@ function descuentoDe(c) {   // acepta un monto (150) o un porcentaje (10%); NaN 
 function totalesCobro(c) {
   const sub = subtotalCobro(c), d = descuentoDe(c), total = r2(Math.max(sub - (Number.isNaN(d) ? 0 : d), 0))
   const pagado = r2(c.pagos.filter((p) => !p.anulado).reduce((s, p) => s + Number(p.monto), 0))
-  return { sub, d, total, pagado, saldo: r2(total - pagado), ant: r2(c.conceptos.reduce((s, x) => s + x.cantidad * (x.anticipo_unitario || 0), 0)) }
+  return { sub, d, total, pagado, saldo: r2(total - pagado), ant: r2(Math.min(total, c.conceptos.reduce((s, x) => s + x.cantidad * (x.anticipo_unitario ?? x.precio_unitario), 0))) }   // lo que se cobra hoy: anticipo donde hay; lo demás completo
 }
 const gruposDeTrat = (trat) => new Set(String(trat || '').split(',').map((s) => s.trim()).filter(Boolean)
   .map((t) => ANTES_TRAT[t.toLowerCase()] || t).flatMap((t) => GRUPOS_DE[t] || [t]))
 
 async function cargarCobrosDeCitas(citas) {
   cobPorCita = new Map()
-  if (rolActual === 'asistente_virtual' || !citas.length) return
+  if (!puedeCobrar() || !citas.length) return
   try {
     const { data } = await sb.from('v_cobros').select('id, cita_id, folio, estado, total, pagado, saldo').in('cita_id', citas.map((c) => c.id))
     for (const r of data || []) if (r.estado !== 'anulado') cobPorCita.set(r.cita_id, r)
@@ -1877,7 +1878,7 @@ async function cargarCobrosDeCitas(citas) {
 }
 // Previo de cobro (citas de hoy y mañana): rango del precio de lo marcado en la cita, con los conceptos de la lista de precios marcados "estimar".
 // Es aproximado: 1 unidad de cada tratamiento; lo que no tiene concepto estimable queda "por definir".
-async function cargarPreciosPrevio() { if (rolActual === 'asistente_virtual') return; try { await cargarPrecios() } catch { /* sin previo */ } }
+async function cargarPreciosPrevio() { if (!puedeCobrar()) return; try { await cargarPrecios() } catch { /* sin previo */ } }
 const rangoPesos = (lo, hi) => lo === hi ? pesos(lo) : `${pesos(lo)} – ${pesos(hi)}`
 function estimadoCita(c) {
   const partes = String(c.tratamiento || '').split(',').map((x) => x.trim()).filter(Boolean).map((t) => ANTES_TRAT[t.toLowerCase()] || t)
@@ -1891,7 +1892,7 @@ function estimadoCita(c) {
   }
   return { items, porDefinir, min, max, hay: partes.length > 0 }
 }
-const aplicaPrevio = (c) => rolActual !== 'asistente_virtual' && !c.es_cal && preciosCache.length && ACTIVAS.includes(c.estado)
+const aplicaPrevio = (c) => puedeCobrar() && !c.es_cal && preciosCache.length && ACTIVAS.includes(c.estado)
   && [hoyClinica(), sumaDias(hoyClinica(), 1)].includes(ymdDe(c.inicio)) && !cobPorCita.has(c.id)
 function filaPrevio(c) {
   if (!aplicaPrevio(c)) return ''
@@ -1907,7 +1908,7 @@ function previoDelDia(citas) {
   return `<div class="previo">Previo de cobro del día: aprox. <b>${esc(rangoPesos(lo, hi))}</b> <small>(${con.length} cita${con.length === 1 ? '' : 's'} con estimado; es aproximado)</small></div>`
 }
 function filaCobroCita(c) {
-  if (rolActual === 'asistente_virtual' || c.es_cal) return ''
+  if (!puedeCobrar() || c.es_cal) return ''
   const k = cobPorCita.get(c.id)
   if (k) return `<div class="acciones"><span class="eti ${Number(k.saldo) > 0.004 ? 't-alerta' : 'e-asistio'}">Cobro ${esc(pesos(Number(k.total)))} · ${Number(k.saldo) > 0.004 ? 'saldo ' + esc(pesos(Number(k.saldo))) : 'pagado ✓'}</span>
     <button class="btn" data-kcita="${esc(c.id)}" type="button">Ver cobro</button></div>`
@@ -1916,6 +1917,30 @@ function filaCobroCita(c) {
 }
 
 // --- Lista de cobros ---
+// Ingreso estimado: cobrado real + lo que se espera de las citas ya agendadas (rango por tratamiento anotado), por semana / mes / año.
+// Solo cuenta citas que ya existen en la app: lo que falta por agendar no está incluido, así que el año se va llenando con el tiempo.
+async function ingresoPosible() {
+  const hoy = hoyClinica(), dow = (new Date(hoy + 'T12:00:00Z').getUTCDay() + 6) % 7   // lunes = 0
+  const a = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7))
+  const per = [
+    { t: 'Esta semana', ini: sumaDias(hoy, -dow), fin: sumaDias(hoy, 6 - dow) },
+    { t: 'Este mes', ini: hoy.slice(0, 8) + '01', fin: `${hoy.slice(0, 8)}${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}` },
+    { t: 'Este año', ini: `${a}-01-01`, fin: `${a}-12-31` }]
+  const [rc, rp] = await Promise.all([
+    sb.from('citas').select('id, inicio, estado, tratamiento').gte('inicio', new Date().toISOString()).lt('inicio', inicioDiaUTC(sumaDias(per[2].fin, 1))).in('estado', ACTIVAS).limit(3000),
+    sb.from('pagos').select('monto, fecha').gte('fecha', inicioDiaUTC(per[2].ini)).eq('anulado', false).limit(10000)])
+  if (rc.error) throw rc.error
+  if (rp.error) throw rp.error
+  const filas = per.map((p) => {
+    const cit = (rc.data || []).filter((c) => ymdDe(c.inicio) <= p.fin), est = cit.map(estimadoCita).filter((e) => e.items.length)
+    const lo = r2(est.reduce((s, e) => s + e.min, 0)), hi = r2(est.reduce((s, e) => s + e.max, 0))
+    const cobrado = r2((rp.data || []).filter((x) => ymdDe(x.fecha) >= p.ini && ymdDe(x.fecha) <= p.fin).reduce((s, x) => s + Number(x.monto), 0))
+    return `<tr><td>${esc(p.t)}</td><td><b>${esc(pesos(cobrado))}</b></td><td>${est.length ? esc(rangoPesos(lo, hi)) : '—'}</td><td>${est.length} de ${cit.length}</td></tr>`
+  }).join('')
+  return `<div class="nota"><b>Ingreso estimado</b>
+    <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:13px"><thead><tr style="text-align:left;color:var(--gris)"><th>Periodo</th><th>Cobrado</th><th>Por cobrar (estimado)</th><th>Citas con estimado</th></tr></thead><tbody>${filas}</tbody></table>
+    <div class="det" style="font-size:12px;margin-top:6px">Es aproximado, no es ingreso confirmado: toma 1 de cada tratamiento anotado en las citas ya agendadas que faltan por atender en el periodo. Las citas sin tratamiento anotado o con tratamiento "por definir" (prótesis, urgencia, ortodoncia) no suman, y lo que aún no se agenda tampoco; por eso el mes y el año se van llenando con el tiempo.</div></div>`
+}
 async function pintarCobros() {
   const cont = $('contenido')
   cont.innerHTML = '<div class="vacio">Cargando cobros…</div>'
@@ -1939,7 +1964,8 @@ async function pintarCobros() {
       <div class="der"><b>${esc(pesos(Number(c.total)))}</b>${c.estado === 'anulado' ? '<span class="eti e-cancelada">Anulado</span>' : Number(c.saldo) > 0.004 ? `<span class="eti t-alerta">Saldo ${esc(pesos(Number(c.saldo)))}</span>` : '<span class="eti e-asistio">Pagado ✓</span>'}</div></div>`
     const bloque = (tit, lista, vacio) => `<div class="seccion">${tit} (${lista.length})</div>` + (lista.length ? `<div class="lista">${lista.map(tarj).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
     pon('numCob', porCobrar.length)
-    cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
+    const posible = await ingresoPosible().catch(() => '')
+    cont.innerHTML = posible + `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
       Por cobrar en total: <b>${esc(pesos(deuda))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
       bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
       (anulados.length ? bloque('Anulados', anulados, '') : '')
@@ -1996,12 +2022,12 @@ function pintarCobroForm() {
   const c = cobro, anulado = c.estado === 'anulado', tt = totalesCobro(c)
   $('kLista').innerHTML = c.conceptos.length ? c.conceptos.map((x, i) => {
     const p = precioDe(x.concepto)
-    return `<div class="k-fila"><div class="k-n">${esc(x.concepto)}${p?.por_validar ? ' <span class="eti t-alerta">precio por validar</span>' : ''}${p?.anticipo_nota ? `<div class="det" style="font-size:12px">${esc(p.anticipo_nota)}</div>` : ''}</div>
+    return `<div class="k-fila"><div class="k-n">${esc(x.concepto)}${p?.por_validar ? ' <span class="eti t-alerta">precio por validar</span>' : ''}${p && Math.abs(Number(p.precio) - Number(x.precio_unitario)) > 0.004 ? ` <span class="eti t-alerta">precio ajustado (lista ${esc(pesos(Number(p.precio)))})</span>` : ''}${p?.anticipo_nota ? `<div class="det" style="font-size:12px">${esc(p.anticipo_nota)}</div>` : ''}</div>
       <div class="k-q">${anulado ? `<b>${esc(x.cantidad)}</b>` : `<button type="button" class="btn" data-kmenos="${i}">−</button><b>${esc(x.cantidad)}</b><button type="button" class="btn" data-kmas="${i}">+</button>`}</div>
       <input class="k-p" data-kprecio="${i}" inputmode="decimal" value="${esc(x.precio_unitario)}" ${anulado ? 'disabled' : ''} aria-label="Precio unitario">
       <div class="k-i">${esc(pesos(x.cantidad * x.precio_unitario))}</div>
       ${anulado ? '' : `<button type="button" class="btn peligro" data-kquitar="${i}" aria-label="Quitar">✕</button>`}</div>`
-  }).join('') : '<div class="vacio" style="padding:10px">Aún no hay tratamientos en este cobro. Puedes agregar varios.</div>'
+  }).join('') + (anulado ? '' : '<div class="det" style="font-size:12px;margin-top:4px">Para ajustar el precio de un concepto, cambia la cifra de su renglón; queda marcado como ajustado.</div>') : '<div class="vacio" style="padding:10px">Aún no hay tratamientos en este cobro. Puedes agregar varios.</div>'
   const dMal = Number.isNaN(tt.d) || tt.d > tt.sub
   $('kTotales').innerHTML = `<div class="k-tot"><span>Subtotal</span><b>${esc(pesos(tt.sub))}</b></div>
     ${tt.d || dMal ? `<div class="k-tot"><span>Descuento</span><b style="color:${dMal ? 'var(--rojo)' : 'inherit'}">${dMal ? 'revisa el descuento' : '− ' + esc(pesos(tt.d))}</b></div>` : ''}
@@ -2012,9 +2038,10 @@ function pintarCobroForm() {
     <span>${esc(fechaHora(p.fecha))} · ${esc(FORMAS[p.forma])}${p.es_anticipo ? ' · anticipo' : ''}<br><small>${esc(p.registrado_por)}${p.anulado ? ' · ANULADO: ' + esc(p.anulado_motivo || '') : ''}</small></span>
     <b>${esc(pesos(Number(p.monto)))}</b>${!p.anulado && !anulado ? `<button type="button" class="btn peligro" data-kanupago="${esc(p.id)}">Anular</button>` : ''}</div>`).join('') : ''
   const notas = c.conceptos.map((x) => precioDe(x.concepto)).filter((p) => p?.anticipo_nota).map((p) => `${p.concepto}: ${p.anticipo_nota.toLowerCase()}`)
-  $('kAntSug').innerHTML = tt.ant > 0 && tt.pagado < tt.ant ? `Anticipo sugerido por la lista: <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
+  const parcial = tt.ant < tt.total - 0.004 && tt.pagado < tt.ant
+  $('kAntSug').innerHTML = parcial ? `Para cobrar hoy (anticipo donde aplica; lo demás completo): <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
   if (notas.length) $('kAntSug').innerHTML += `<div style="margin-top:4px">${notas.map(esc).join('<br>')}</div>`
-  if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = tt.saldo
+  if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = parcial ? r2(tt.ant - tt.pagado) : tt.saldo
   const n = c.conceptos.reduce((a, x) => a + x.cantidad, 0)
   $('kBarra').classList.toggle('oculto', !c.conceptos.length && !c.pagos.length)
   $('kBarra').innerHTML = `<span>${n} tratamiento${n === 1 ? '' : 's'}${tt.d ? ' · descuento ' + esc(pesos(tt.d)) : ''}${tt.pagado ? ' · pagado ' + esc(pesos(tt.pagado)) : ''}</span><span class="k-gran">Total ${esc(pesos(tt.total))}${tt.pagado ? ` <small style="font-size:13px;font-weight:600;color:${tt.saldo > 0.004 ? 'var(--rojo)' : 'var(--verde)'}">${tt.saldo > 0.004 ? 'saldo ' + esc(pesos(tt.saldo)) : 'pagado ✓'}</small>` : ''}</span>`
@@ -2220,7 +2247,7 @@ function dibujarTicket(doc, c, logo) {   // regresa la altura usada (mm); sirve 
   par(tt.saldo > 0.004 ? 'SALDO PENDIENTE' : 'PAGADO', tt.saldo > 0.004 ? pesos(tt.saldo) : 'Liquidado', true, 10)
   y += 2; linea()
   doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(90)
-  for (const l of doc.splitTextToSize('Recibo de pago. No es comprobante fiscal (no es factura). Conserva este recibo.', ancho)) { doc.text(l, W / 2, y, { align: 'center' }); y += 3.4 }
+  for (const l of doc.splitTextToSize('Recibo para registro y control del consultorio.', ancho)) { doc.text(l, W / 2, y, { align: 'center' }); y += 3.4 }
   doc.setTextColor(0)
   return y + 5
 }
@@ -2234,13 +2261,10 @@ async function ticketCobro() {
     const doc = new jsPDF({ unit: 'mm', format: [80, Math.max(alto, 90)] })
     dibujarTicket(doc, cobro, logo)
     const nombre = `Recibo-${String(cobro.folio).padStart(5, '0')}.pdf`
-    const blob = doc.output('blob'), file = new File([blob], nombre, { type: 'application/pdf' })
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Recibo ' + String(cobro.folio).padStart(5, '0') }); return } catch (e) { if (e?.name === 'AbortError') return }
-    }
+    const blob = doc.output('blob')
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-    toast('Recibo descargado. Adjúntalo en el WhatsApp del paciente.')
+    toast('Recibo descargado (solo para registro y control).')
   } catch (e) { $('kError').textContent = 'No se pudo generar el recibo: ' + e.message }
 }
 $('bCobTicket').onclick = ticketCobro
@@ -2260,7 +2284,7 @@ async function entrar() {
   $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   rolActual = rol
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
-  $('navCobros').classList.toggle('oculto', rol === 'asistente_virtual')
+  $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   await revisarPaseDeLista(); fecha = fechaInicial()
   pintar(); cargarPacientes(); cargarCatalogos()
