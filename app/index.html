@@ -567,7 +567,7 @@
           <button class="btn ok" type="button" id="kPagarBtn">Registrar pago</button></div>
         <label class="chk" style="margin-top:6px"><input type="checkbox" id="kAnt" style="width:auto"> Es anticipo</label>
         <div class="det" id="kAntSug" style="margin-top:4px"></div></div>
-      <div class="todo"><label for="kNotas">Notas</label><textarea id="kNotas" maxlength="300"></textarea></div>
+      <div class="todo"><div class="nota oculto" id="kPrevioInfo" style="margin-bottom:6px"></div><label for="kNotas">Notas</label><textarea id="kNotas" maxlength="300"></textarea></div>
     </div>
     <div class="k-barra" id="kBarra"></div>
     <div class="error" id="kError"></div>
@@ -621,7 +621,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.29.1', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.30.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1014,7 +1014,8 @@ function tarjetaCal(c) {
         <label class="ok"><input type="radio" name="calest-${esc(c.id)}" value="asistio">✓ Asistió</label>
         <label class="no"><input type="radio" name="calest-${esc(c.id)}" value="no_asistio">No asistió</label>
         <label class="ca"><input type="radio" name="calest-${esc(c.id)}" value="cancelada">Cancelada</label></div></div>
-    <div class="acciones" style="grid-column:1/-1"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">Guardar</button></div>` : (!esRecordatorio(c.paciente) && rolActual !== 'asistente_virtual' ? editorTrat(c) : '')}</div>`
+    <div class="acciones" style="grid-column:1/-1"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">Guardar</button></div>` : (!esRecordatorio(c.paciente) && rolActual !== 'asistente_virtual' ? editorTrat(c) : '')}
+    ${panelPrevio(c)}</div>`
 }
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
@@ -1026,6 +1027,7 @@ function tarjeta(c, conAcciones = false) {
     ${filaAvisos(c)}
     ${filaCobroCita(c)}
     ${filaPrevio(c)}
+    ${panelPrevio(c)}
     ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
       <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
@@ -1061,6 +1063,7 @@ async function pintar() {
       await cargarCobrosDeCitas(citasCache); await cargarPreciosPrevio()
       if (!catalogo.length) await cargarPacientes()
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
+      await cargarPrevioCitas([...citasCache, ...delCal])
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada' || c.origen === 'calendar')   // las canceladas que venían de Calendar se quedan a la vista, marcadas
       const lado = true                                           // mañana y tarde lado a lado: el día cabe en una pantalla
       const turnosN = turnosDe(fecha).length
@@ -1115,7 +1118,7 @@ async function pintar() {
     } else {
       const manana = sumaDias(hoyClinica(), 1)
       citasCache = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
-      await cargarCobrosDeCitas(citasCache); await cargarPreciosPrevio()
+      await cargarCobrosDeCitas(citasCache); await cargarPreciosPrevio(); await cargarPrevioCitas(citasCache)
       const sinAviso = citasCache.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido')
       const sinConf = citasCache.filter((c) => c.estado !== 'confirmada' && !sinAviso.includes(c))
       const conf = citasCache.filter((c) => c.estado === 'confirmada')
@@ -1483,6 +1486,8 @@ $('contenido').addEventListener('click', (e) => {
   const kb = e.target.closest('[data-cob]')
   if (kb) { abrirCobro(kb.dataset.cob); return }
   if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
+  const pg = e.target.closest('[data-pguardar]')
+  if (pg) { guardarPrevio(pg.dataset.pguardar); return }
   const cg = e.target.closest('[data-costoguardar]')
   if (cg) { guardarCosto(cg.dataset.costoguardar); return }
   const gp = e.target.closest('[data-planid]')
@@ -2145,7 +2150,7 @@ const costosPendientes = () => {   // filas de Costos que difieren de lo guardad
   return m
 }
 const claveEscrita = () => seccion === 'costos' && !!(($('ccActual')?.value) || ($('ccNueva')?.value))
-const hayCambiosSinGuardar = () => costosPendientes().size > 0 || claveEscrita()
+const hayCambiosSinGuardar = () => costosPendientes().size > 0 || claveEscrita() || previoSucio()
 function marcarSucios() {
   const pend = costosPendientes()
   document.querySelectorAll('.costo-fila').forEach((f) => { const i = f.querySelector('[data-costo]'); f.style.background = pend.has(i.getAttribute('data-costo')) ? '#FFF6DD' : '' })
@@ -2170,7 +2175,7 @@ function preguntarSalida(accion) {
   if (!hayCambiosSinGuardar()) { accion(); return }
   const pend = costosPendientes(), v = document.createElement('div'); v.className = 'velo'; v.style.zIndex = 30
   v.innerHTML = `<div class="hoja"><h2>¿Guardaste tus cambios?</h2>
-    <div class="det" style="margin:6px 0 10px">${pend.size ? `Tienes ${pend.size} costo${pend.size > 1 ? 's' : ''} capturado${pend.size > 1 ? 's' : ''} que todavía no se ${pend.size > 1 ? 'guardaron' : 'guardó'}: ${esc([...pend.keys()].slice(0, 4).join(', '))}${pend.size > 4 ? '…' : ''}.` : 'Escribiste una clave nueva que no se ha cambiado.'} Si sales ahora se pierden.</div>
+    <div class="det" style="margin:6px 0 10px">${pend.size ? `Tienes ${pend.size} costo${pend.size > 1 ? 's' : ''} capturado${pend.size > 1 ? 's' : ''} que todavía no se ${pend.size > 1 ? 'guardaron' : 'guardó'}: ${esc([...pend.keys()].slice(0, 4).join(', '))}${pend.size > 4 ? '…' : ''}.` : previoSucio() ? 'Anotaste un costo o algo adicional en una cita y no pulsaste «Guardar».' : 'Escribiste una clave nueva que no se ha cambiado.'} Si sales ahora se pierden.</div>
     <div class="acciones">${pend.size ? '<button type="button" class="btn prim" data-r="g">Guardar y salir</button>' : ''}<button type="button" class="btn" data-r="s">Salir sin guardar</button><button type="button" class="btn" data-r="q">Quedarme</button></div></div>`
   document.body.appendChild(v)
   v.addEventListener('click', async (e) => {
@@ -2476,6 +2481,40 @@ function previoDelDia(citas) {
   if (!con.length) return ''
   const lo = con.reduce((a, e) => a + e.min, 0), hi = con.reduce((a, e) => a + e.max, 0)
   return `<div class="previo">Previo de cobro del día: aprox. <b>${esc(rangoPesos(lo, hi))}</b> <small>(${con.length} cita${con.length === 1 ? '' : 's'} con estimado; es aproximado)</small></div>`
+}
+// Previo editable (citas de hoy y mañana): lo que se hará, costo del evento y «algo más» para la nota final del cobro. Solo recepción y doctor.
+let PREVIO = new Map()   // clave (id de cita o uid#inicio de Calendar) → { costo, extra }
+const clavePrevio = (c) => (c.es_cal ? c.uid + '#' + c.inicio : c.id)
+const aplicaPanel = (c) => puedeCobrar() && !esRecordatorio(c.paciente) && [hoyClinica(), sumaDias(hoyClinica(), 1)].includes(ymdDe(c.inicio))
+  && (c.es_cal ? c.estado !== 'cancelada' : ACTIVAS.includes(c.estado) && !cobPorCita.has(c.id))
+async function cargarPrevioCitas(citas) {
+  PREVIO = new Map()
+  const claves = citas.filter(aplicaPanel).map(clavePrevio); if (!claves.length) return
+  try { const { data } = await sb.from('cita_previo').select('clave, costo, extra').in('clave', claves)
+    for (const r of data || []) PREVIO.set(r.clave, { costo: r.costo == null ? null : Number(r.costo), extra: r.extra || '' }) } catch { /* solo informativo */ }
+}
+function panelPrevio(c) {
+  if (!aplicaPanel(c)) return ''
+  const k = clavePrevio(c), p = PREVIO.get(k) || { costo: null, extra: '' }, trat = c.es_cal ? (c.plan || '') : (c.tratamiento || '')
+  const e = trat ? estimadoCita({ tratamiento: trat }) : null, cs = p.costo == null ? '' : String(p.costo)
+  return `<div class="previo-ed" style="grid-column:1/-1;display:grid;gap:6px;border:1px dashed #B7C6CA;border-radius:8px;padding:8px;margin-top:4px">
+    <div style="font-size:13px"><b>Se hará:</b> ${esc(trat || 'sin anotar')}${p.extra ? ` · <b>Además:</b> ${esc(p.extra)}` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <input data-pcosto="${esc(k)}" data-orig="${esc(cs)}" inputmode="decimal" placeholder="Costo del evento $" value="${esc(cs)}" style="width:140px;padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit" aria-label="Costo del evento">
+      <input data-pextra="${esc(k)}" data-orig="${esc(p.extra)}" maxlength="200" placeholder="Algo más para la nota del cobro" value="${esc(p.extra)}" style="flex:1;min-width:150px;padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit" aria-label="Algo más">
+      <button type="button" class="btn" data-pguardar="${esc(k)}">Guardar</button></div>
+    ${e?.items.length ? `<div class="det" style="font-size:11px">Por lista de precios: aprox. ${esc(rangoPesos(e.min, e.max))} (1 de cada tratamiento)</div>` : ''}
+    ${c.es_cal ? '<div class="det" style="font-size:11px">Cita solo de Calendar: al registrarla como cita de la app, vuelve a anotar el costo y lo adicional.</div>' : ''}</div>`
+}
+const previoSucio = () => [...document.querySelectorAll('[data-pcosto],[data-pextra]')].some((i) => i.value.trim() !== (i.dataset.orig || ''))
+async function guardarPrevio(k) {
+  const q = (a) => [...document.querySelectorAll(`[${a}]`)].find((x) => x.getAttribute(a) === k)
+  const txt = q('data-pcosto').value.replace(/[$,\s]/g, ''), extra = q('data-pextra').value.trim()
+  if (txt && !/^\d+(\.\d{1,2})?$/.test(txt)) { toast('El costo debe ser un monto, por ejemplo 850 o 1250.50'); return }
+  const { data: { user } } = await sb.auth.getUser()
+  const { error } = await sb.from('cita_previo').upsert({ clave: k, costo: txt ? Number(txt) : null, extra: extra || null, actualizado_por: user?.email || '', actualizado_en: new Date().toISOString() }, { onConflict: 'clave' })
+  if (error) { toast('No se pudo guardar: ' + error.message); return }
+  toast('Guardado'); pintar()
 }
 const chipCuenta = (c) => { const k = puedeCobrar() ? cuentaDe(c) : null
   return k ? `<div class="acciones"><span class="eti t-alerta">Cuenta de brackets · saldo ${esc(pesos(Number(k.saldo)))}${Number(k.minimo_visita) ? ` · mínimo ${esc(pesos(Number(k.minimo_visita)))} por cita` : ''}</span>
@@ -2804,7 +2843,9 @@ async function abrirCobroDeCita(id) {
   if (k) return abrirCobro(k.id)
   const c = citasCache.find((x) => x.id === id)
   if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
-  await abrirCobroNuevo({ cita_id: c.id, paciente: c.paciente, whatsapp: c.whatsapp || null, tratamientos: c.tratamiento || '' })
+  const pv = PREVIO.get(c.id)
+  await abrirCobroNuevo({ cita_id: c.id, paciente: c.paciente, whatsapp: c.whatsapp || null, tratamientos: c.tratamiento || '',
+    notas: pv?.extra ? ('Además: ' + pv.extra).slice(0, 300) : '', costo_previo: pv?.costo ?? null })
 }
 async function abrirCobro(id) {
   try {
@@ -2828,6 +2869,7 @@ function mostrarCobro() {
   const t = c.whatsapp ? separarTel(c.whatsapp) : null
   $('kPais').value = t?.pais === '+1' ? '+1' : '+52'; $('kTel').value = t ? t.num : ''
   $('kDesc').value = c.descuentoTxt; $('kNotas').value = c.notas
+  $('kPrevioInfo').classList.toggle('oculto', c.costo_previo == null); $('kPrevioInfo').textContent = c.costo_previo == null ? '' : `Costo del evento anotado antes de la cita: ${pesos(Number(c.costo_previo))}`
   pintarCuadros()
   $('kAgregarFila').classList.toggle('oculto', anulado)
   $('kPagar').classList.toggle('oculto', anulado)
@@ -3210,9 +3252,9 @@ setInterval(async () => {
 }, 60000)
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
-setInterval(() => { revisarPaseDeLista(); if (!document.hidden && seccion !== 'costos' && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+setInterval(() => { revisarPaseDeLista(); if (!document.hidden && seccion !== 'costos' && !previoSucio() && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
 let tRedim; window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(() => { if (!$('vApp').classList.contains('oculto') && seccion === 'agenda') pintar() }, 300) })
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto') && seccion !== 'costos') pintar() })   // en Costos no se repinta: borraría lo capturado sin guardar
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto') && seccion !== 'costos' && !previoSucio()) pintar() })   // en Costos no se repinta: borraría lo capturado sin guardar
 
 entrar()
 </script>
