@@ -355,11 +355,11 @@
     </div>
     <nav class="secciones">
       <button data-seccion="agenda" class="activa">1 · Agenda</button>
-      <button data-seccion="trabajos">2 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
-      <button data-seccion="insumos">3 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
-      <button data-seccion="indicadores">4 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
-      <button data-seccion="pacientes">5 · Pacientes <span class="num oculto" id="numPac"></span></button>
-      <button data-seccion="cobros" id="navCobros">6 · Cobros <span class="num oculto" id="numCob"></span></button>
+      <button data-seccion="cobros" id="navCobros">2 · Cobros <span class="num oculto" id="numCob"></span></button>
+      <button data-seccion="pacientes">3 · Pacientes <span class="num oculto" id="numPac"></span></button>
+      <button data-seccion="trabajos">4 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
+      <button data-seccion="insumos">5 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
+      <button data-seccion="indicadores">6 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -620,7 +620,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.28.1', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.28.2', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1332,7 +1332,7 @@ $('fCita').addEventListener('submit', async (e) => {
     if (parecidos.length) avisos.push('Ese nombre no está en el catálogo, pero hay pacientes parecidos:' + parecidos.slice(0, 4).map((p) =>
       `<div class="cand"><span><b>${esc(p.nombre)}</b> ${p.telefono ? '· ' + esc(fmtTel(p.telefono)) : '· sin teléfono'} <small>(${p.coincide_por === 'telefono' ? 'mismo teléfono' : p.coincide_por === 'nombre_y_telefono' ? 'mismo nombre y teléfono' : 'nombre parecido'})</small></span>
         <button class="btn" type="button" data-usarpac="${esc(p.nombre)}|${esc(p.telefono || '')}">Usar</button></div>`).join('') +
-      'Si es <b>otra persona</b>, deja el nombre como está: se registrará y quedará marcada para revisar en <b>5 · Pacientes</b>.')
+      'Si es <b>otra persona</b>, deja el nombre como está: se registrará y quedará marcada para revisar en <b>3 · Pacientes</b>.')
   }
   if (avisos.length && $('cAviso').classList.contains('oculto')) {
     $('cAviso').innerHTML = '⚠️ ' + avisos.join('<br>⚠️ ') + '<br>Si está bien así, vuelve a dar <b>Guardar</b>.'
@@ -2159,8 +2159,8 @@ async function pintarIndicadores() {
         ${kpi(sinMarcar, 'Sin marcar asistencia', 'Citas pasadas sin "Asistió" o "No asistió"', sinMarcar > 0)}
         ${kpi(totDeb ? pct(totOk, totDeb) + '%' : '—', 'Avisos de ALEX cumplidos', `${totOk} de ${totDeb} que ya tocaban${totFalta ? ` · ${totFalta} sin mandar o fallidos` : ''}`, totFalta > 0)}
         ${kpi(pct(confirmadas, vivas.length) + '%', 'Confirmadas por el paciente', `${confirmadas} de ${vivas.length}`)}
-        ${kpi(trabAlert, 'Trabajos en riesgo o atrasados', 'Ver sección 2', trabAlert > 0)}
-        ${kpi(pedAlert, 'Pedidos atrasados o urgentes', 'Ver sección 3', pedAlert > 0)}
+        ${kpi(trabAlert, 'Trabajos en riesgo o atrasados', 'Ver sección 4', trabAlert > 0)}
+        ${kpi(pedAlert, 'Pedidos atrasados o urgentes', 'Ver sección 5', pedAlert > 0)}
       </div>
       ${dinero}
       <div class="panel"><h4>Ocupación por día · ${esc(r.nombre.toLowerCase())}</h4>
