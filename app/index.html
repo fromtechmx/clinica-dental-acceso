@@ -596,7 +596,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.26.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.26.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1885,9 +1885,11 @@ function htmlOcupacionMensual(o) {
     const p = pct(f.ag, f.cap), actual = f.clave === hoyMes
     const aFecha = actual ? `<div class="det" style="font-size:12px;color:var(--gris);margin:-2px 0 6px 0">A la fecha (días transcurridos): <b>${pct(f.agHoy, f.capHoy)}%</b> · ${Math.round(f.agHoy / 60)} h de ${Math.round(f.capHoy / 60)} h · ${f.nHoy} cita${f.nHoy === 1 ? '' : 's'}</div>` : ''
     return `<div class="barra-fila" title="${f.n} citas · ${Math.round(f.ag / 60)} h de ${Math.round(f.cap / 60)} h">
-      <div>${esc(nombreMes(f.clave))}</div><div class="riel"><div class="llena" style="width:${Math.min(p, 100)}%"></div></div>
+      <div>${esc(nombreMes(f.clave))}</div><div class="riel" style="display:flex">${actual
+        ? `<div class="llena" style="width:${Math.min(pct(f.agHoy, f.cap), 100)}%"></div><div style="width:${Math.max(0, Math.min(pct(f.ag, f.cap), 100) - Math.min(pct(f.agHoy, f.cap), 100))}%;background:#E8892B;height:100%;border-radius:0 4px 4px 0"></div>`
+        : `<div class="llena" style="width:${Math.min(p, 100)}%"></div>`}</div>
       <div class="val">${p}% · ${f.n} cita${f.n === 1 ? '' : 's'}</div></div>
-      <div class="det" style="font-size:12px;color:var(--gris);margin:-2px 0 ${actual ? '2' : '8'}px 0">${Math.round(f.ag / 60)} h agendadas de ${Math.round(f.cap / 60)} h de horario${actual ? ' (mes completo, incluye citas futuras)' : ''}</div>${aFecha}`
+      <div class="det" style="font-size:12px;color:var(--gris);margin:-2px 0 ${actual ? '2' : '8'}px 0">${Math.round(f.ag / 60)} h agendadas de ${Math.round(f.cap / 60)} h de horario${actual ? ' (mes completo)' : ''}</div>${actual ? `<div class="det" style="font-size:12px;margin:0 0 2px 0"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--cian);vertical-align:-1px"></i> ya transcurrido: ${pct(f.agHoy, f.cap)}% (${f.nHoy} cita${f.nHoy === 1 ? '' : 's'}) &nbsp; <i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#E8892B;vertical-align:-1px"></i> citas futuras: ${pct(f.ag - f.agHoy, f.cap)}% (${f.n - f.nHoy} cita${f.n - f.nHoy === 1 ? '' : 's'})</div>` : ''}${aFecha}`
   }).join('')
   const tot = o.filas.reduce((s, f) => ({ ag: s.ag + f.ag, cap: s.cap + f.cap }), { ag: 0, cap: 0 })
   return `<div class="panel"><h4>Tasa de ocupación por mes · este año</h4>${filas}
