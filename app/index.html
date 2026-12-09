@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.24.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.24.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -632,9 +632,8 @@ function toast(msg) {
 }
 
 async function cargar(desde, hasta) {
-  const { data, error } = await sb.from('v_agenda').select('*')
-    .gte('inicio', inicioDiaUTC(desde)).lt('inicio', inicioDiaUTC(hasta)).order('inicio')
-  if (error) throw error
+  const { data } = await traerTodo(() => sb.from('v_agenda').select('*')
+    .gte('inicio', inicioDiaUTC(desde)).lt('inicio', inicioDiaUTC(hasta)).order('inicio').order('id'))
   return data
 }
 
@@ -1295,7 +1294,14 @@ $('contenido').addEventListener('click', (e) => {
     if (Number(libresMin) < DUR_ESTANDAR) toast(`Ojo: en ese espacio solo hay ${libresMin} min libres`); return }
   if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
-  if (per) { periodo = per.dataset.periodo; pintar(); return }
+  if (per) { periodo = per.dataset.periodo; if (periodo === 'rango' && !rangoPers) rangoPers = { desde: HISTORIAL_DESDE, hasta: hoyClinica() }; pintar(); return }
+  const rg = e.target.closest('[data-rango]')
+  if (rg) {
+    const d = $('rgDesde').value, h = $('rgHasta').value
+    if (!d || !h || d > h) { toast('Elige las dos fechas; la primera no puede ser después de la segunda'); return }
+    if ((new Date(h) - new Date(d)) / 864e5 > 400) { toast('Máximo 400 días por consulta'); return }
+    rangoPers = { desde: d, hasta: h }; pintar(); return
+  }
   const hc = e.target.closest('[data-histcal]')
   if (hc) {
     hc.disabled = true; hc.textContent = 'Cargando historial desde Calendar… (unos segundos)'
@@ -1679,6 +1685,7 @@ async function accionPedido(id, acc) {
 // 4 · Indicadores de productividad
 // =====================================================================
 let periodo = 'semana'
+let rangoPers = null   // «Entre fechas»: { desde, hasta }, ambas incluidas
 const minutosHorario = (ymd) => (HORARIO[diaSemana(ymd)] || []).reduce((s, [a, b]) => s + aMin(b) - aMin(a), 0)
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 
@@ -1687,6 +1694,8 @@ function rangoPeriodo(p) {
   const primeroMes = hoy.slice(0, 8) + '01'
   const sigMes = (ymd) => { const [y, m] = ymd.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01` }
   const antMes = (ymd) => { const [y, m] = ymd.split('-').map(Number); return m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01` }
+  if (p === 'anio') { const y = Number(hoy.slice(0, 4)); return { desde: `${y}-01-01`, hasta: `${y + 1}-01-01`, nombre: 'Este año' } }
+  if (p === 'rango') { const g = rangoPers || { desde: HISTORIAL_DESDE, hasta: hoy }; return { desde: g.desde, hasta: sumaDias(g.hasta, 1), nombre: `del ${fechaMedia(g.desde)} al ${fechaMedia(g.hasta)}` } }
   if (p === 'semana') return { desde: lunes, hasta: sumaDias(lunes, 7), nombre: 'Esta semana' }
   if (p === 'semana_ant') return { desde: sumaDias(lunes, -7), hasta: lunes, nombre: 'Semana pasada' }
   if (p === 'mes') return { desde: primeroMes, hasta: sigMes(primeroMes), nombre: 'Este mes' }
@@ -1746,12 +1755,34 @@ function reporteAsistencia(pasadas, nombrePeriodo) {
   </div>`
 }
 
+// Eventos de Calendar entre dos fechas (la función da 31 días por consulta, de 4 en 4). null si no se pudo leer.
+async function calendarRango(desde, hastaExcl) {
+  const trozos = []
+  for (let d = desde; d < hastaExcl;) { const fin = sumaDias(d, 30) < hastaExcl ? sumaDias(d, 30) : sumaDias(hastaExcl, -1); trozos.push([d, fin]); d = sumaDias(fin, 1) }
+  const out = [], visto = new Set()
+  for (let i = 0; i < trozos.length; i += 4) {
+    const lote = await Promise.all(trozos.slice(i, i + 4).map(([a, b]) => ocupadoCalendar(a, b)))
+    if (lote.some((l) => l === null)) return null
+    for (const b of lote.flat()) { const k = b.uid + '|' + b.inicio; if (!visto.has(k)) { visto.add(k); out.push(b) } }
+  }
+  return out
+}
+// Citas de Calendar que NO son citas de la app, para sumarlas a los indicadores (sin avisos de ALEX ni asistencia: Calendar no los trae).
+function calSoloCitas(bloques, citasApp, desde, hastaExcl) {
+  const enApp = detectorEnApp(citasApp), a = new Date(inicioDiaUTC(desde)).getTime(), z = new Date(inicioDiaUTC(hastaExcl)).getTime()
+  return bloques.filter((b) => { const t = new Date(b.inicio).getTime(); return t >= a && t < z && !esRecordatorio(b.titulo) && new Date(b.fin) - new Date(b.inicio) <= 8 * 3600e3 && !enApp(b) })
+    .map((b) => ({ id: 'cal:' + b.uid + b.inicio, es_cal: true, uid: b.uid, paciente: b.titulo || '(sin título)', tratamiento: sugerirTrat(b.titulo).join(', '), whatsapp: b.telefono || '',
+      inicio: b.inicio, fin: b.fin, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar' }))
+}
 async function pintarIndicadores() {
   const cont = $('contenido')
   const r = rangoPeriodo(periodo)
+  if ((new Date(r.hasta) - new Date(r.desde)) / 864e5 > 35) cont.innerHTML = '<div class="vacio">Leyendo las citas y Google Calendar de todo el periodo… (unos segundos)</div>'
   try {
     const citas = await cargar(r.desde, r.hasta)
     citasCache = citas   // para que los botones Asistió / No asistió funcionen aquí
+    const calBloques = rolActual === 'asistente_virtual' ? [] : await calendarRango(r.desde, r.hasta)   // null = no se pudo leer
+    const calSolo = calBloques ? calSoloCitas(calBloques, citas, r.desde, r.hasta) : []
     const ahora = Date.now()
     const vivas = citas.filter((c) => c.estado !== 'cancelada')
     const pasadas = vivas.filter((c) => new Date(c.inicio).getTime() < ahora)
@@ -1762,7 +1793,8 @@ async function pintarIndicadores() {
     // Días del periodo con horario de atención
     const dias = []; for (let d = r.desde; d < r.hasta; d = sumaDias(d, 1)) if (minutosHorario(d)) dias.push(d)
     const capacidad = dias.reduce((s, d) => s + minutosHorario(d), 0)
-    const ocupados = vivas.reduce((s, c) => s + (c.duracion_min || 0), 0)
+    const todas = [...vivas, ...calSolo]   // citas de la app + las que solo están en Calendar
+    const ocupados = todas.reduce((s, c) => s + (c.duracion_min || 0), 0)
     // Cumplimiento de ALEX: solo cuentan los avisos que ya tocaban (enviado, falló o no registrado)
     const cump = { conf: {}, h24: {}, h2: {} }
     for (const c of vivas) { const a = estadoAvisos(c); for (const k of ['conf', 'h24', 'h2']) cump[k][a[k].e] = (cump[k][a[k].e] || 0) + 1 }
@@ -1775,10 +1807,15 @@ async function pintarIndicadores() {
     const hayPrueba = citas.some((c) => c.es_ficticia)
 
     const porDia = dias.map((d) => {
-      const m = vivas.filter((c) => ymdDe(c.inicio) === d).reduce((s, c) => s + c.duracion_min, 0)
-      return { d, n: vivas.filter((c) => ymdDe(c.inicio) === d).length, p: pct(m, minutosHorario(d)) }
+      const del = todas.filter((c) => ymdDe(c.inicio) === d), m = del.reduce((s, c) => s + c.duracion_min, 0)
+      return { d, n: del.length, m, cap: minutosHorario(d), p: pct(m, minutosHorario(d)) }
     })
-    const filasDias = (periodo.startsWith('semana') ? porDia : porDia.filter((x) => x.n > 0))
+    let filasDias = (periodo.startsWith('semana') ? porDia : porDia.filter((x) => x.n > 0))
+    if (dias.length > 35) {   // periodos largos: un renglón por mes en vez de uno por día
+      const porMes = {}
+      for (const x of porDia) { const k = x.d.slice(0, 7), o = porMes[k] || (porMes[k] = { d: k + '-01', etq: nombreMes(k), n: 0, m: 0, cap: 0 }); o.n += x.n; o.m += x.m; o.cap += x.cap }
+      filasDias = Object.values(porMes).map((o) => ({ ...o, p: pct(o.m, o.cap) }))
+    }
     const kpi = (v, t, s = '', alerta = false) => `<div class="kpi ${alerta ? 'alerta' : ''}"><div class="v">${v}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`
 
     let trabAlert = 0, pedAlert = 0
@@ -1786,16 +1823,20 @@ async function pintarIndicadores() {
     try { const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P); pedAlert = (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length } catch {}
 
     let dinero = ''
-    if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
+    if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora, calSolo) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
     let hist = ''
     if (rolActual !== 'asistente_virtual') { try { hist = await panelHistorialCitas() } catch (e) { hist = `<div class="nota" style="margin-top:10px">No se pudo calcular el historial de citas: ${esc(e.message)}</div>` } }
     cont.innerHTML = `
-      <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado']]
+      <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado'], ['anio', 'Este año'], ['rango', 'Entre fechas']]
         .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
+      ${periodo === 'rango' ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px"><label class="det">Del <input type="date" id="rgDesde" value="${esc(rangoPers?.desde || r.desde)}" max="${esc(hoyClinica())}"></label>
+        <label class="det">al <input type="date" id="rgHasta" value="${esc(rangoPers?.hasta || sumaDias(r.hasta, -1))}"></label><button type="button" class="btn prim" data-rango="1">Ver</button></div>` : ''}
+      ${calBloques === null ? '<div class="nota" style="margin-bottom:10px">⚠ No se pudo leer Google Calendar: estas cifras solo cuentan las citas capturadas en la app.</div>'
+        : calSolo.length ? `<div class="nota" style="margin-bottom:10px">Incluye <b>${calSolo.length}</b> cita${calSolo.length === 1 ? '' : 's'} de Google Calendar que no están en la app. De esas no hay asistencia ni avisos de ALEX, por eso inasistencias, avisos y confirmaciones salen solo de las citas de la app.</div>` : ''}
       ${hayPrueba ? '<div class="nota" style="margin-bottom:10px">Incluye citas de <b>PRUEBA</b>: estas cifras todavía no son del consultorio.</div>' : ''}
       <div class="kpis">
         ${kpi(pct(ocupados, capacidad) + '%', 'Ocupación de la agenda', `${Math.round(ocupados / 60)} h agendadas de ${Math.round(capacidad / 60)} h de horario`)}
-        ${kpi(vivas.length, 'Citas', `${canceladas} canceladas aparte`)}
+        ${kpi(todas.length, 'Citas', `${canceladas} canceladas aparte${calSolo.length ? ` · ${calSolo.length} solo en Calendar` : ''}`)}
         ${kpi(pasadas.length ? pct(noAsistio, asistio + noAsistio) + '%' : '—', 'No asistieron', `${noAsistio} de ${asistio + noAsistio} marcadas`, noAsistio > 0)}
         ${kpi(sinMarcar, 'Sin marcar asistencia', 'Citas pasadas sin "Asistió" o "No asistió"', sinMarcar > 0)}
         ${kpi(totDeb ? pct(totOk, totDeb) + '%' : '—', 'Avisos de ALEX cumplidos', `${totOk} de ${totDeb} que ya tocaban${totFalta ? ` · ${totFalta} sin mandar o fallidos` : ''}`, totFalta > 0)}
@@ -1806,10 +1847,10 @@ async function pintarIndicadores() {
       ${dinero}
       <div class="panel"><h4>Ocupación por día · ${esc(r.nombre.toLowerCase())}</h4>
         ${filasDias.length ? filasDias.map((x) => `<div class="barra-fila" title="${x.n} citas · ${x.p}% del horario">
-          <div>${esc(fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
+          <div>${esc(x.etq || fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
           <div class="val">${x.p}% · ${x.n} cita${x.n === 1 ? '' : 's'}</div></div>`).join('') : '<div class="det" style="color:var(--gris)">Sin citas en este periodo.</div>'}
       </div>
-      ${panelPorTipo(citas, r.nombre)}
+      ${panelPorTipo([...citas, ...calSolo], r.nombre)}
       <div class="panel"><h4>¿ALEX mandó los avisos? · ${esc(r.nombre.toLowerCase())}</h4>
         <div class="tabla-cump" role="table">
           <div class="fc enc" role="row"><span>Aviso</span><span>Enviado</span><span>No registrado</span><span>Falló</span><span>Por enviar</span></div>
@@ -2143,7 +2184,7 @@ function panelHistorico() {
     <div class="det" style="font-size:12px;margin-top:8px"><b>Real</b> = pagos registrados en la app + ingresos históricos cargados de registros del consultorio. <b>Estimado</b> = tratamiento reconocido en el título de eventos de Calendar que ya pasaron (más citas de la app marcadas "Asistió" sin cobro) × lista de precios. Son cosas distintas y no se suman: el estimado puede incluir inasistencias y cancelaciones que no se marcaron, y no distingue descuentos ni precios anteriores a 2026.</div></div>`
 }
 // Bloque de dinero de Indicadores (solo recepción y doctor): tarjetas del periodo elegido, tabla semana/mes/año, cobrado por día, por forma de pago y por tipo.
-async function bloqueIngresos(r, citas, filasDias, ahora) {
+async function bloqueIngresos(r, citas, filasDias, ahora, calSolo = []) {
   await cargarPrecios()
   const ini = inicioDiaUTC(r.desde), fin = inicioDiaUTC(r.hasta)
   const [rp, rv, tabla] = await Promise.all([
@@ -2163,10 +2204,11 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
   const cobrado = r2(pagos.reduce((s, x) => s + Number(x.monto), 0)), nCob = new Set(pagos.map((x) => x.cobro_id)).size
   const estP = ingCal   // con Calendar leído, el estimado incluye también sus citas futuras (sin duplicar las de la app)
     ? sumaEst(ingCal.futuro.filter((x) => ymdDe(x.inicio) >= r.desde && ymdDe(x.inicio) < r.hasta && new Date(x.inicio).getTime() > ahora))
-    : sumaEst(citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_cal && new Date(c.inicio).getTime() > ahora).map((c) => ({ trat: c.tratamiento })))
+    : sumaEst([...citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_cal && new Date(c.inicio).getTime() > ahora), ...calSolo.filter((c) => new Date(c.inicio).getTime() > ahora)].map((c) => ({ trat: c.tratamiento })))
   const est = { length: estP.n }, lo = estP.lo, hi = estP.hi
-  const porDiaP = {}; for (const x of pagos) { const d = ymdDe(x.fecha); porDiaP[d] = r2((porDiaP[d] || 0) + Number(x.monto)) }
-  const dias = [...new Set([...(periodo.startsWith('semana') ? filasDias.map((f) => f.d) : []), ...Object.keys(porDiaP)])].sort()
+  const largo = (new Date(r.hasta) - new Date(r.desde)) / 864e5 > 35   // periodos largos: por mes
+  const porDiaP = {}; for (const x of pagos) { const d = largo ? ymdDe(x.fecha).slice(0, 7) : ymdDe(x.fecha); porDiaP[d] = r2((porDiaP[d] || 0) + Number(x.monto)) }
+  const dias = [...new Set([...(!largo && periodo.startsWith('semana') ? filasDias.map((f) => f.d) : []), ...Object.keys(porDiaP)])].sort()
   const maxD = Math.max(1, ...dias.map((d) => porDiaP[d] || 0))
   const porForma = Object.entries(FORMAS).map(([k, v]) => `${v} <b>${esc(pesos(r2(pagos.filter((x) => x.forma === k).reduce((s, x) => s + Number(x.monto), 0))))}</b>`).join(' · ')
   const tipos = {}; for (const x of conc) { const g = precioDe(x.concepto)?.grupo || x.concepto; tipos[g] = r2((tipos[g] || 0) + x.cantidad * Number(x.precio_unitario)) }
@@ -2177,8 +2219,8 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
       <div class="kpi"><div class="v" style="font-size:${est.length ? '20px' : 'inherit'}">${est.length ? esc(rangoPesos(lo, hi)) : '—'}</div><div class="t">Por cobrar (estimado)</div><div class="s">${est.length ? `${est.length} cita${est.length === 1 ? '' : 's'} pendiente${est.length === 1 ? '' : 's'} con tratamiento anotado` : 'Sin citas pendientes con estimado en este periodo'}</div></div>
     </div>
     ${tabla}
-    <div class="panel"><h4>Cobrado por día · ${esc(r.nombre.toLowerCase())}</h4>
-      ${dias.length ? dias.map((d) => barra(fechaCorta(d), porDiaP[d] || 0, maxD, pesos(porDiaP[d] || 0))).join('') : '<div class="det" style="color:var(--gris)">Sin pagos en este periodo.</div>'}
+    <div class="panel"><h4>Cobrado por ${largo ? 'mes' : 'día'} · ${esc(r.nombre.toLowerCase())}</h4>
+      ${dias.length ? dias.map((d) => barra(largo ? nombreMes(d) : fechaCorta(d), porDiaP[d] || 0, maxD, pesos(porDiaP[d] || 0))).join('') : '<div class="det" style="color:var(--gris)">Sin pagos en este periodo.</div>'}
       <div class="det" style="margin-top:8px">Por forma de pago: ${porForma}</div></div>
     <div class="panel"><h4>Por tipo de tratamiento · ${esc(r.nombre.toLowerCase())}</h4>
       ${listaT.length ? listaT.map(([g, v]) => barra(g, v, maxT, pesos(v))).join('') : '<div class="det" style="color:var(--gris)">Sin cobros en este periodo.</div>'}
