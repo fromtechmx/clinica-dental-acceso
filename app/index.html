@@ -621,7 +621,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.29.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.29.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1525,7 +1525,7 @@ $('contenido').addEventListener('click', (e) => {
   if (item) abrir(citasCache.find((c) => c.id === item.dataset.id))
 })
 document.querySelectorAll('.pestanas button').forEach((b) => b.addEventListener('click', () => { vista = b.dataset.vista; pintar() }))
-document.querySelectorAll('.secciones button').forEach((b) => b.addEventListener('click', () => { seccion = b.dataset.seccion; $('cCerrados').checked = false; pintar() }))
+document.querySelectorAll('.secciones button').forEach((b) => b.addEventListener('click', () => { const nueva = b.dataset.seccion; if (nueva === seccion) return; preguntarSalida(() => { seccion = nueva; $('cCerrados').checked = false; pintar() }) }))
 $('cCerrados').onchange = pintar
 $('bAnt').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? -7 : -1); pintar() }
 $('bSig').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? 7 : 1); pintar() }
@@ -2133,8 +2133,57 @@ async function leerCostos() {
   if (error || !data?.ok) { claveCostos = ''; throw new Error(COSTO_FALLO(data, error)) }
   return new Map((data.data || []).map((x) => [x.concepto, { costo: Number(x.costo), nota: x.nota || '' }]))
 }
-async function pintarCostos() {
-  const cont = $('contenido')
+// Barra «Cerrar y salir» (Costos e Indicadores) y aviso de cambios sin guardar
+const barraCandado = () => `<div class="barra-candado" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="det" style="font-size:12px">🔒 Sección con clave abierta. Al cambiar de sección se cierra sola.</span><button type="button" class="btn" id="bCerrarCandado" style="padding:5px 10px;font-size:12px">🔒 Cerrar y salir</button></div>`
+const costosPendientes = () => {   // filas de Costos que difieren de lo guardado
+  const m = new Map(); if (seccion !== 'costos') return m
+  document.querySelectorAll('[data-costo]').forEach((i) => {
+    const c = i.getAttribute('data-costo'), n = [...document.querySelectorAll('[data-costonota]')].find((x) => x.getAttribute('data-costonota') === c)
+    const v = i.value.replace(/[$,\s]/g, ''), nv = (n?.value || '').trim()
+    if (v !== (i.dataset.orig || '') || nv !== (n?.dataset.orig || '')) m.set(c, { costo: i.value, nota: n?.value || '' })
+  })
+  return m
+}
+const claveEscrita = () => seccion === 'costos' && !!(($('ccActual')?.value) || ($('ccNueva')?.value))
+const hayCambiosSinGuardar = () => costosPendientes().size > 0 || claveEscrita()
+function marcarSucios() {
+  const pend = costosPendientes()
+  document.querySelectorAll('.costo-fila').forEach((f) => { const i = f.querySelector('[data-costo]'); f.style.background = pend.has(i.getAttribute('data-costo')) ? '#FFF6DD' : '' })
+  const b = $('avisoSucio'); if (!b) return
+  b.classList.toggle('oculto', !pend.size && !claveEscrita())
+  $('avisoSucioTxt').textContent = pend.size ? `Tienes ${pend.size} costo${pend.size > 1 ? 's' : ''} sin guardar (filas en amarillo).` : 'Escribiste una clave sin pulsar «Cambiar clave».'
+  $('bGuardarTodo').classList.toggle('oculto', !pend.size)
+}
+async function guardarTodosCostos() {
+  const pend = costosPendientes(); let ok = 0, fallos = []
+  for (const [c, v] of pend) {
+    const txt = v.costo.replace(/[$,\s]/g, '')
+    if (txt && !/^\d+(\.\d{1,2})?$/.test(txt)) { fallos.push(c + ' (monto no válido)'); continue }
+    const { data, error } = await sb.rpc('costos_guardar', { p_clave: claveCostos, p_concepto: c, p_costo: txt ? Number(txt) : null, p_nota: v.nota.trim() || null })
+    if (error || !data?.ok) { fallos.push(c + ' (' + COSTO_FALLO(data, error) + ')'); if (/clave|intentos/i.test(COSTO_FALLO(data, error))) { claveCostos = ''; pintar(); return false } } else ok++
+  }
+  if (fallos.length) { await pintarCostos(costosPendientes()); toast(`Guardados ${ok}. No se pudo guardar: ${fallos.slice(0, 2).join('; ')}${fallos.length > 2 ? '…' : ''}`); return false }
+  toast(ok === 1 ? 'Costo guardado' : `${ok} costos guardados`); await pintarCostos(); return true
+}
+// Pregunta antes de salir si hay cambios sin guardar; ejecuta la acción si se confirma.
+function preguntarSalida(accion) {
+  if (!hayCambiosSinGuardar()) { accion(); return }
+  const pend = costosPendientes(), v = document.createElement('div'); v.className = 'velo'; v.style.zIndex = 30
+  v.innerHTML = `<div class="hoja"><h2>¿Guardaste tus cambios?</h2>
+    <div class="det" style="margin:6px 0 10px">${pend.size ? `Tienes ${pend.size} costo${pend.size > 1 ? 's' : ''} capturado${pend.size > 1 ? 's' : ''} que todavía no se ${pend.size > 1 ? 'guardaron' : 'guardó'}: ${esc([...pend.keys()].slice(0, 4).join(', '))}${pend.size > 4 ? '…' : ''}.` : 'Escribiste una clave nueva que no se ha cambiado.'} Si sales ahora se pierden.</div>
+    <div class="acciones">${pend.size ? '<button type="button" class="btn prim" data-r="g">Guardar y salir</button>' : ''}<button type="button" class="btn" data-r="s">Salir sin guardar</button><button type="button" class="btn" data-r="q">Quedarme</button></div></div>`
+  document.body.appendChild(v)
+  v.addEventListener('click', async (e) => {
+    const r = e.target.closest('[data-r]')?.dataset.r; if (!r && e.target !== v) return
+    if (r === 'g') { const ok = await guardarTodosCostos(); v.remove(); if (ok) accion(); return }
+    v.remove(); if (r === 's') accion()
+  })
+}
+const cerrarCandado = () => preguntarSalida(() => { claveCostos = ''; seccion = 'agenda'; pintar() })
+document.addEventListener('click', (e) => { if (e.target.closest?.('#bCerrarCandado')) cerrarCandado() })
+window.addEventListener('beforeunload', (e) => { if (hayCambiosSinGuardar()) { e.preventDefault(); e.returnValue = '' } })
+async function pintarCostos(conservar) {
+  const cont = $('contenido'), y = window.scrollY
   if (rolActual !== 'doctor') { cont.innerHTML = '<div class="vacio">Esta sección es solo del doctor.</div>'; return }
   if (!claveCostos) { pantallaClave('Costos', await claveConfigurada()); return }
   cont.innerHTML = '<div class="vacio">Cargando costos…</div>'
@@ -2143,15 +2192,16 @@ async function pintarCostos() {
     const costos = await leerCostos()
     const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
     const conCosto = preciosCache.filter((p) => costos.has(p.concepto)).length
-    cont.innerHTML = `<div class="nota"><b>Costo de materiales y laboratorio por tratamiento.</b> Con esto Indicadores calcula la utilidad bruta (lo cobrado menos el costo de lo cobrado). Los costos se aplican igual a todos los periodos: si cambian, la utilidad de meses anteriores también se recalcula. ${conCosto} de ${preciosCache.length} tratamientos tienen costo.</div>
+    cont.innerHTML = `${barraCandado()}<div class="nota" id="avisoSucio" style="background:#FFF6DD;border-color:#E8B93B;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span id="avisoSucioTxt"></span><button type="button" class="btn prim" id="bGuardarTodo" style="padding:5px 10px;font-size:12px">Guardar todos</button></div>
+      <div class="nota"><b>Costo de materiales y laboratorio por tratamiento.</b> Con esto Indicadores calcula la utilidad bruta (lo cobrado menos el costo de lo cobrado). Los costos se aplican igual a todos los periodos: si cambian, la utilidad de meses anteriores también se recalcula. ${conCosto} de ${preciosCache.length} tratamientos tienen costo.</div>
       ${grupos.map((g) => `<div class="panel" style="margin-top:10px"><h4>${esc(g)}</h4>
         ${preciosCache.filter((p) => (p.grupo || 'Otros') === g).map((p) => {
           const c = costos.get(p.concepto), margen = c && Number(p.precio) > 0 ? Math.round((Number(p.precio) - c.costo) / Number(p.precio) * 100) : null
           return `<div class="costo-fila" style="display:grid;grid-template-columns:1fr;gap:6px;padding:8px 0;border-top:1px solid #eee">
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="font-size:13px">${esc(p.concepto)}</b><span class="det">Precio de lista ${esc(pesos(Number(p.precio)))}${margen !== null ? ` · margen ${margen}%` : ''}</span></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <input data-costo="${esc(p.concepto)}" inputmode="decimal" placeholder="Costo $" value="${c ? esc(c.costo) : ''}" style="width:110px;padding:8px;border:1.5px solid ${c ? '#B7C6CA' : '#E06808'};border-radius:8px;font:inherit">
-              <input data-costonota="${esc(p.concepto)}" maxlength="200" placeholder="Nota (opcional)" value="${c ? esc(c.nota) : ''}" style="flex:1;min-width:120px;padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+              <input data-costo="${esc(p.concepto)}" data-orig="${c ? esc(c.costo) : ''}" inputmode="decimal" placeholder="Costo $" value="${c ? esc(c.costo) : ''}" style="width:110px;padding:8px;border:1.5px solid ${c ? '#B7C6CA' : '#E06808'};border-radius:8px;font:inherit">
+              <input data-costonota="${esc(p.concepto)}" data-orig="${c ? esc(c.nota) : ''}" maxlength="200" placeholder="Nota (opcional)" value="${c ? esc(c.nota) : ''}" style="flex:1;min-width:120px;padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
               <button type="button" class="btn" data-costoguardar="${esc(p.concepto)}">Guardar</button></div></div>`
         }).join('')}</div>`).join('')}
       <div class="panel" style="margin-top:10px"><h4>Cambiar la clave</h4>
@@ -2159,11 +2209,15 @@ async function pintarCostos() {
           <input id="ccActual" type="password" autocomplete="new-password" placeholder="Clave actual" required style="padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
           <input id="ccNueva" type="password" autocomplete="new-password" placeholder="Clave nueva (mín. 6)" required style="padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
           <button class="btn" type="submit">Cambiar clave</button><div class="error" id="ccError"></div></form></div>`
+    if (conservar) for (const [c, v] of conservar) { const q = (a) => [...document.querySelectorAll(`[${a}]`)].find((x) => x.getAttribute(a) === c); const i = q('data-costo'), n = q('data-costonota'); if (i) i.value = v.costo; if (n) n.value = v.nota }
+    cont.querySelectorAll('[data-costo],[data-costonota],#ccActual,#ccNueva').forEach((i) => i.addEventListener('input', marcarSucios))
+    $('bGuardarTodo').onclick = guardarTodosCostos
+    marcarSucios(); window.scrollTo(0, y)
     $('fCambiaClave').addEventListener('submit', async (e) => {
       e.preventDefault(); $('ccError').textContent = ''
       const { data, error } = await sb.rpc('costos_definir_clave', { p_actual: $('ccActual').value, p_nueva: $('ccNueva').value })
       if (error || !data?.ok) { $('ccError').textContent = COSTO_FALLO(data, error); return }
-      claveCostos = $('ccNueva').value; $('ccActual').value = ''; $('ccNueva').value = ''; toast('Clave cambiada')
+      claveCostos = $('ccNueva').value; $('ccActual').value = ''; $('ccNueva').value = ''; marcarSucios(); toast('Clave cambiada')
     })
   } catch (e) { if (!claveCostos) pantallaClave('Costos', await claveConfigurada()); else cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los costos: ${esc(e.message)}</div>` }
 }
@@ -2173,7 +2227,8 @@ async function guardarCosto(concepto) {
   if (txt && !/^\d+(\.\d{1,2})?$/.test(txt)) { toast('El costo debe ser un monto, por ejemplo 350 o 1250.50'); return }
   const { data, error } = await sb.rpc('costos_guardar', { p_clave: claveCostos, p_concepto: concepto, p_costo: txt ? Number(txt) : null, p_nota: nota || null })
   if (error || !data?.ok) { toast('No se pudo guardar: ' + COSTO_FALLO(data, error)); if (/clave|intentos/i.test(COSTO_FALLO(data, error))) { claveCostos = ''; pintar() } return }
-  toast(txt ? 'Costo guardado' : 'Costo quitado'); pintarCostos()
+  const otras = costosPendientes(); otras.delete(concepto)
+  toast(txt ? 'Costo guardado' : 'Costo quitado'); pintarCostos(otras)
 }
 // Utilidad bruta = cobrado − costo de lo cobrado. El costo de cada cobro se reparte en proporción a lo pagado en el periodo (un abono de brackets lleva su parte del costo).
 async function calcUtilidad(pagos) {
@@ -2212,6 +2267,7 @@ async function pintarIndicadores() {
     if (rolActual === 'doctor') avisoClave = '<div class="nota" style="margin-bottom:10px">🔒 Indicadores y Costos aún no tienen clave. Créala en <b>7 · Costos</b> para que solo tú puedas abrirlos y para ver la utilidad bruta.</div>'
   }
   const r = rangoPeriodo(periodo)
+  const barraInd = claveCostos ? barraCandado() : ''
   if ((new Date(r.hasta) - new Date(r.desde)) / 864e5 > 35) cont.innerHTML = '<div class="vacio">Leyendo las citas y Google Calendar de todo el periodo… (unos segundos)</div>'
   try {
     const citas = await cargar(r.desde, r.hasta)
@@ -2261,7 +2317,7 @@ async function pintarIndicadores() {
     if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora, calSolo) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
     let hist = ''
     if (rolActual !== 'asistente_virtual') { try { hist = await panelHistorialCitas() } catch (e) { hist = `<div class="nota" style="margin-top:10px">No se pudo calcular el historial de citas: ${esc(e.message)}</div>` } }
-    cont.innerHTML = avisoClave + `
+    cont.innerHTML = avisoClave + barraInd + `
       <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado'], ['anio', 'Este año'], ['rango', 'Entre fechas']]
         .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
       ${periodo === 'rango' ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px"><label class="det">Del <input type="date" id="rgDesde" value="${esc(rangoPers?.desde || r.desde)}" max="${esc(hoyClinica())}"></label>
@@ -3143,7 +3199,7 @@ $('fAcceso').addEventListener('submit', async (e) => {
   if (error) { $('aError').textContent = 'No se pudo entrar: revisa correo y contraseña.'; return }
   entrar()
 })
-$('bSalir').onclick = async () => { await sb.auth.signOut(); location.reload() }
+$('bSalir').onclick = () => preguntarSalida(async () => { await sb.auth.signOut(); location.reload() })
 
 // Se bloquea sola tras 30 min sin usarla (computadora compartida de recepción): se vuelve a entrar con el PIN.
 const BLOQUEO_MIN = 30
@@ -3154,9 +3210,9 @@ setInterval(async () => {
 }, 60000)
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
-setInterval(() => { revisarPaseDeLista(); if (!document.hidden && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+setInterval(() => { revisarPaseDeLista(); if (!document.hidden && seccion !== 'costos' && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
 let tRedim; window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(() => { if (!$('vApp').classList.contains('oculto') && seccion === 'agenda') pintar() }, 300) })
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto')) pintar() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto') && seccion !== 'costos') pintar() })   // en Costos no se repinta: borraría lo capturado sin guardar
 
 entrar()
 </script>
