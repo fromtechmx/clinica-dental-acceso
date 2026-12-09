@@ -505,7 +505,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.16.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.17.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -851,16 +851,43 @@ const enCatalogo = (nombre) => { const k = claveN(nombre); return catalogo.some(
 // sin encimarse con citas activas y (si es hoy) sin horas que ya pasaron. "Otra hora…" queda como salida
 // para casos que Liz o el doctor autoricen (encimada o fuera de horario); esas siguen pasando por los avisos de siempre.
 let horaDeseada = ''
-const aHHMM = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+// Horas ocupadas en el Google Calendar del doctor (función calendar-ocupado: solo horas, sin nombres).
+// Caché de 60 s por día. Si falla, regresa null y la lista avisa que no se pudo revisar Calendar.
+const cacheCal = new Map()
+async function ocupadoCalendar(ymd) {
+  const c = cacheCal.get(ymd)
+  if (c && Date.now() - c.en < 60000) return c.bloques
+  try {
+    const { data: { session } } = await sb.auth.getSession()
+    const r = await fetch(`https://ycsktnpfyzfrjaqqyotn.supabase.co/functions/v1/calendar-ocupado?desde=${ymd}&hasta=${ymd}`,
+      { headers: { Authorization: 'Bearer ' + (session?.access_token || ''), apikey: 'sb_publishable_5h44H2c1oOfNwWO5vBGuhA_59cZwxYW' } })
+    if (!r.ok) return null
+    const bloques = (await r.json()).ocupado || []
+    cacheCal.set(ymd, { en: Date.now(), bloques })
+    return bloques
+  } catch { return null }
+}
+const aHHMM =(m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 async function llenarHoras() {
   const sel = $('cHora'), ymd = $('cFecha').value, dur = Number($('cDur').value) || 45
   const n = (llenarHoras.n = (llenarHoras.n || 0) + 1)
   const quiero = horaDeseada || (sel.value && sel.value !== '__otra' ? sel.value : '')
   sel.innerHTML = '<option value="">Buscando horarios…</option>'
-  let citas = []
-  if (ymd) { try { citas = (await cargar(ymd, sumaDias(ymd, 1))).filter((c) => c.id !== editando?.id && ACTIVAS.includes(c.estado)) } catch { citas = [] } }
+  let citas = [], cal = []
+  if (ymd) {
+    const [rc, rk] = await Promise.all([cargar(ymd, sumaDias(ymd, 1)).catch(() => []), ocupadoCalendar(ymd)])
+    citas = rc.filter((c) => c.id !== editando?.id && ACTIVAS.includes(c.estado))
+    cal = rk
+  }
   if (n !== llenarHoras.n) return // llegó otra consulta más nueva
   const ocup = citas.map((c) => { const a = aMin(hhmmDe(c.inicio)); return [a, a + c.duracion_min] })
+  // Eventos de Calendar (sin el de la propia cita que se está editando)
+  const propio = editando?.calendar_event_id
+  ;(cal || []).filter((b) => !(propio && b.uid.startsWith(propio))).forEach((b) => {
+    const s = b.inicio < isoDe(ymd, '00:00') ? 0 : aMin(hhmmDe(b.inicio))
+    const e = b.fin >= isoDe(sumaDias(ymd, 1), '00:00') ? 24 * 60 : aMin(hhmmDe(b.fin))
+    if (e > s) ocup.push([s, e])
+  })
   const ahora = ymd === hoyClinica() ? aMin(hhmmDe(new Date().toISOString())) : -1
   const turnos = ymd ? (HORARIO[diaSemana(ymd)] || []) : []
   const grupos = turnos.map(([a, b], i) => {
@@ -873,7 +900,8 @@ async function llenarHoras() {
   const total = grupos.reduce((s, g) => s + g.libres.length, 0)
   const txt = (m) => horaDe(isoDe(ymd, aHHMM(m)))
   const hay = grupos.some((g) => g.libres.some((m) => aHHMM(m) === quiero))
-  let html = `<option value="">${!ymd ? 'Elige la fecha' : !turnos.length ? 'El consultorio no abre ese día' : total ? `Elige la hora (${total} libres)` : `Sin horarios libres de ${dur} min`}</option>`
+  const avisoCal = ymd && turnos.length && cal === null ? ' · ⚠ no se pudo revisar Calendar' : ''
+  let html = `<option value="">${!ymd ? 'Elige la fecha' : !turnos.length ? 'El consultorio no abre ese día' : total ? `Elige la hora (${total} libres)` : `Sin horarios libres de ${dur} min`}${avisoCal}</option>`
   if (quiero && !hay && editando) html += `<option value="${quiero}">${esc(txt(aMin(quiero)))} · hora actual de la cita</option>`
   html += grupos.filter((g) => g.libres.length).map((g) => `<optgroup label="${g.nombre}">` +
     g.libres.map((m) => `<option value="${aHHMM(m)}">${esc(txt(m))}</option>`).join('') + '</optgroup>').join('')
