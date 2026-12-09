@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.19.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -730,11 +730,18 @@ const minutosTurnos = (ymd, lado) => {
 
 const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => c.es_cal ? `${esc(horaDe(c.inicio))} ${esc(c.paciente)}` : `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
 
+const calPend = new Map()   // citas de Calendar mostradas ahora, por si se marcan
 function tarjetaCal(c) {
+  calPend.set(c.id, c)
+  const paso = new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)
   return `<div class="cita" style="border-left-color:${categoria(c.tratamiento).c}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
     <div><div class="pac">${esc(c.paciente)}</div>
-      <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div></div>`
+      <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
+    ${paso ? `<div class="acciones" style="grid-column:1/-1">
+      <button class="btn ok" data-calacc="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
+      <button class="btn peligro" data-calacc="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button>
+      <button class="btn" data-calacc="cancelada" data-id="${esc(c.id)}" type="button">Cancelada</button></div>` : ''}</div>`
 }
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
@@ -891,6 +898,8 @@ async function ocupadoCalendar(desde, hasta = desde) {
 }
 /** Eventos de Calendar como "citas" de solo lectura para pintar en la agenda.
  *  Se omiten los que ya son citas de la app (mismo evento de Calendar) para no verlos dobles. */
+const yaEsCita = (b, ids) => ids.some((id) => id === b.uid + '#' + b.inicio || b.uid.startsWith(id))
+const esRecordatorio = (titulo) => /^\s*recordatorio\b/i.test(titulo || '')   // avisos internos de Calendar: no son citas
 function citasDeCalendar(bloques, citasApp) {
   const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
   // Teléfono: el que trae el evento; si no trae, el del catálogo cuando el título empieza con el nombre de UNA sola persona
@@ -902,8 +911,8 @@ function citasDeCalendar(bloques, citasApp) {
     }
     return tels.size === 1 ? [...tels][0] : ''
   }
-  return (bloques || []).filter((b) => !propios.some((id) => b.uid.startsWith(id))).map((b, i) => ({
-    id: 'cal' + i, es_cal: true, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeCatalogo(b.titulo),
+  return (bloques || []).filter((b) => !yaEsCita(b, propios)).map((b, i) => ({
+    id: 'cal' + i, es_cal: true, uid: b.uid, fin: b.fin, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeCatalogo(b.titulo),
     inicio: b.inicio, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar',
   })).sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
 }
@@ -1063,17 +1072,51 @@ $('fCita').addEventListener('submit', async (e) => {
 // ---------- Pase de lista: días anteriores con citas sin marcar ----------
 // La app abre en el día anterior con citas sin "Asistió"/"No asistió" y se queda ahí hasta marcarlas todas.
 const DIAS_ATRAS_PASE = 14
+// Las citas que solo están en Google Calendar entran al pase de lista únicamente las de AYER (no se arrastra el historial).
+// No se guardan hasta que alguien las marque (Asistió / No asistió / Cancelada); ahí se crea la cita en la app.
 let pendientesPase = { dias: [], total: 0 }
 async function revisarPaseDeLista() {
-  const hoy = hoyClinica()
+  const hoy = hoyClinica(), ayer = sumaDias(hoy, -1)
   const { data, error } = await sb.from('v_agenda').select('inicio, estado')
     .gte('inicio', inicioDiaUTC(sumaDias(hoy, -DIAS_ATRAS_PASE))).lt('inicio', inicioDiaUTC(hoy)).in('estado', ACTIVAS)
   if (error) return pendientesPase
   const porDia = {}
+  let total = (data || []).length
   for (const c of data || []) { const d = ymdDe(c.inicio); porDia[d] = (porDia[d] || 0) + 1 }
+  try {
+    const bk = await ocupadoCalendar(ayer)
+    if (bk) {
+      const { data: yaApp } = await sb.from('v_agenda').select('calendar_event_id').gte('inicio', inicioDiaUTC(ayer)).lt('inicio', inicioDiaUTC(hoy)).not('calendar_event_id', 'is', null)
+      const ids = (yaApp || []).map((c) => c.calendar_event_id)
+      const pend = bk.filter((b) => ymdDe(b.inicio) === ayer && new Date(b.fin) <= new Date() && !esRecordatorio(b.titulo) && !yaEsCita(b, ids))
+      if (pend.length) { porDia[ayer] = (porDia[ayer] || 0) + pend.length; total += pend.length }
+    }
+  } catch { /* si Calendar no responde, el pase sigue con las citas de la app */ }
   const dias = Object.keys(porDia).sort().reverse()        // el más reciente primero (el día anterior de citas)
-  pendientesPase = { dias, porDia, total: (data || []).length }
+  pendientesPase = { dias, porDia, total }
   return pendientesPase
+}
+
+/** Marca una cita que solo estaba en Calendar: la guarda en la app con ese estado (sin avisos a pacientes). */
+async function marcarCitaDeCalendar(id, estado) {
+  const c = calPend.get(id)
+  if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
+  if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
+  const { error } = await sb.from('citas').insert({
+    paciente: c.paciente, whatsapp: c.whatsapp || null, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
+    estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
+    notas: 'Tomada de Google Calendar al marcar asistencia',
+  })
+  if (error) { toast(/duplicate|unique/i.test(error.message) ? 'Esa cita ya estaba marcada' : 'No se pudo guardar: ' + error.message); await revisarPaseDeLista(); pintar(); return }
+  toast({ asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió', cancelada: 'Marcada como cancelada' }[estado])
+  const antes = pendientesPase.porDia?.[fecha] || 0
+  await revisarPaseDeLista()
+  if (seccion === 'agenda' && vista === 'dia' && antes && !pendientesPase.porDia?.[fecha]) {
+    toast(`Listo: asistencia de ${fechaLarga(fecha)} completa`)
+    fecha = fechaInicial()
+  }
+  pintar()
 }
 const fechaInicial = () => pendientesPase.dias[0] || hoyClinica()
 
@@ -1115,6 +1158,8 @@ $('contenido').addEventListener('click', (e) => {
   if (it) { abrirTrabajo(trabCache.find((t) => t.id === it.dataset.trab)); return }
   const ip = e.target.closest('[data-ped]')
   if (ip) { abrirPedido(pedCache.find((x) => x.id === ip.dataset.ped)); return }
+  const accC = e.target.closest('[data-calacc]')
+  if (accC) { e.stopPropagation(); marcarCitaDeCalendar(accC.dataset.id, accC.dataset.calacc); return }
   const acc = e.target.closest('[data-accion]')
   if (acc) { e.stopPropagation(); cambiarEstado(acc.dataset.id, acc.dataset.accion); return }
   const lib = e.target.closest('[data-libre]')
