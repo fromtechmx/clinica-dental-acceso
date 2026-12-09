@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.4', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.5', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -754,6 +754,7 @@ function tarjetaCal(c) {
       <div class="trat-checks" data-caltrat="${esc(c.id)}">${TRATAMIENTOS.map((t) => `<label><input type="checkbox" value="${esc(t)}" ${sug.includes(t) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')}</div>
       <input data-caltrato="${esc(c.id)}" maxlength="80" placeholder="Otro tratamiento (opcional)" style="margin-top:6px;width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit"></div>
     <div class="acciones" style="grid-column:1/-1">
+      <button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">💾 Guardar teléfono y tratamiento</button>
       <button class="btn ok" data-calacc="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-calacc="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button>
       <button class="btn" data-calacc="cancelada" data-id="${esc(c.id)}" type="button">Cancelada</button></div>` : ''}</div>`
@@ -769,7 +770,7 @@ function tarjeta(c, conAcciones = false) {
     ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
       <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
-    ${!ACTIVAS.includes(c.estado) && rolActual !== 'asistente_virtual' ? `<div class="acciones"><button class="btn" data-id="${esc(c.id)}" type="button">✏️ Corregir</button></div>` : ''}
+    ${(!ACTIVAS.includes(c.estado) || (c.origen === 'calendar' && new Date(c.inicio).getTime() < Date.now())) && rolActual !== 'asistente_virtual' ? `<div class="acciones"><button class="btn" data-id="${esc(c.id)}" type="button">✏️ ${ACTIVAS.includes(c.estado) ? 'Editar teléfono y tratamiento' : 'Corregir'}</button></div>` : ''}
     ${conAcciones && ACTIVAS.includes(c.estado) ? `<div class="acciones">
       ${c.estado !== 'confirmada' ? `<button class="btn ok" data-accion="confirmada" data-id="${esc(c.id)}" type="button">✓ Confirmó</button>` : ''}
       <button class="btn peligro" data-accion="cancelada" data-id="${esc(c.id)}" type="button">Canceló</button></div>` : ''}
@@ -1139,16 +1140,18 @@ async function marcarCitaDeCalendar(id, estado) {
   const cuadros = [...document.querySelectorAll(`[data-caltrat="${id}"] input:checked`)].map((x) => x.value)
   const otroT = (document.querySelector(`[data-caltrato="${id}"]`)?.value || '').trim()
   const trat = cuadros.concat(otroT ? [otroT] : []).join(', ').slice(0, 120)
-  if (estado !== 'cancelada' && !trat) { toast('Marca el tratamiento (o escribe otro)'); document.querySelector(`[data-caltrat="${id}"]`)?.scrollIntoView({ block: 'center' }); return }
+  const soloGuardar = estado === 'guardar'
+  if (soloGuardar) { if (!wa && !trat) { toast('Captura el teléfono o marca el tratamiento para guardar'); return }; estado = 'agendada' }   // se guarda y sigue pendiente de asistencia
+  if (estado !== 'cancelada' && estado !== 'agendada' && !trat) { toast('Marca el tratamiento (o escribe otro)'); document.querySelector(`[data-caltrat="${id}"]`)?.scrollIntoView({ block: 'center' }); return }
   if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
   const { error } = await sb.from('citas').insert({
     paciente: c.paciente, whatsapp: wa, tratamiento: trat || null, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
     estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
-    notas: 'Tomada de Google Calendar al marcar asistencia',
+    notas: soloGuardar ? 'Tomada de Google Calendar; teléfono y tratamiento guardados, falta marcar asistencia' : 'Tomada de Google Calendar al marcar asistencia',
   })
   if (error) { toast(/duplicate|unique/i.test(error.message) ? 'Esa cita ya estaba marcada' : 'No se pudo guardar: ' + error.message); await revisarPaseDeLista(); pintar(); return }
-  toast({ asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió', cancelada: 'Marcada como cancelada' }[estado])
+  toast(soloGuardar ? `Guardado ✓ ${[wa ? 'teléfono' : '', trat ? 'tratamiento' : ''].filter(Boolean).join(' y ')}. Falta marcar si asistió.` : { asistio: 'Asistencia registrada', no_asistio: 'Registrado como no asistió', cancelada: 'Marcada como cancelada' }[estado])
   const antes = pendientesPase.porDia?.[fecha] || 0
   await revisarPaseDeLista()
   if (seccion === 'agenda' && vista === 'dia' && antes && !pendientesPase.porDia?.[fecha]) {
