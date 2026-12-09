@@ -497,6 +497,29 @@
   </form>
 </div>
 
+<!-- Cuenta de brackets -->
+<div class="velo oculto" id="veloCta">
+  <form class="hoja" id="fCta">
+    <h2>Abrir cuenta de brackets</h2>
+    <div class="det" style="font-size:12px;color:var(--gris);margin-bottom:8px">La cuenta queda abierta: se le registra el anticipo y luego un abono en cada cita, con su saldo y recibo. No se cierra hasta liquidar.</div>
+    <div class="campos">
+      <div class="todo"><label for="ctaPac">Paciente</label><input id="ctaPac" list="lPacientes" required maxlength="120" autocomplete="off"></div>
+      <div><label for="ctaPais">WhatsApp</label><select id="ctaPais"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select></div>
+      <div><label for="ctaTel">Teléfono (10 dígitos)</label><input id="ctaTel" type="tel" inputmode="tel" maxlength="14"></div>
+      <div class="todo"><label for="ctaTipo">Tipo de brackets</label><select id="ctaTipo"><option value="Tratamiento de brackets ligado normal">Ligado normal</option><option value="Tratamiento de brackets autoligado">Autoligado</option></select></div>
+      <div><label for="ctaTotal">Precio total pactado</label><input id="ctaTotal" inputmode="decimal" required placeholder="$"></div>
+      <div><label for="ctaAnt">Anticipo</label><input id="ctaAnt" inputmode="decimal" required value="8000"></div>
+      <div class="todo"><label for="ctaMin">Mínimo por cita</label><input id="ctaMin" inputmode="decimal" required value="650"></div>
+    </div>
+    <div class="det" id="ctaNota" style="font-size:12px;margin-top:6px"></div>
+    <div class="error" id="ctaError"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit">Abrir cuenta</button>
+    </div>
+  </form>
+</div>
+
 <!-- Bloqueos de agenda -->
 <div class="velo oculto" id="veloB">
   <form class="hoja" id="fBloq">
@@ -597,7 +620,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.27.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.28.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1455,6 +1478,7 @@ $('contenido').addEventListener('click', (e) => {
   if (kc) { e.stopPropagation(); abrirCobroDeCita(kc.dataset.kcita); return }
   const kb = e.target.closest('[data-cob]')
   if (kb) { abrirCobro(kb.dataset.cob); return }
+  if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
   const gp = e.target.closest('[data-planid]')
   if (gp) { e.stopPropagation(); guardarPlan(gp.dataset.planid); return }
   const hp = e.target.closest('[data-hojapdf]')
@@ -1503,6 +1527,38 @@ $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
 $('bNueva').onclick = () => (seccion === 'cobros' ? abrirCobroNuevo() : ['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : seccion === 'pacientes' ? abrirPaciente() : abrirPedido(null))
 $('bCerrar').onclick = cerrar
+// ---------- Cuentas de brackets ----------
+const montoTxt = (t) => { const v = String(t || '').replace(/[$,\s]/g, ''); return /^\d+(\.\d{1,2})?$/.test(v) ? Number(v) : NaN }
+function notaCuenta() {
+  const p = precioDe($('ctaTipo').value)
+  $('ctaNota').innerHTML = p ? `Lista de precios: ${esc(pesos(Number(p.precio)))} · anticipo ${esc(pesos(Number(p.anticipo || 0)))}. <b>El precio total lo confirma el doctor</b>: captura el que se pactó con este paciente.` : ''
+}
+async function abrirCuentaNueva() {
+  try { await cargarPrecios() } catch (e) { toast('No se pudo leer la lista de precios: ' + e.message); return }
+  $('ctaError').textContent = ''; $('ctaPac').value = ''; $('ctaTel').value = ''; $('ctaTotal').value = ''; $('ctaAnt').value = '8000'; $('ctaMin').value = '650'
+  notaCuenta(); $('veloCta').classList.remove('oculto'); $('ctaPac').focus()
+}
+$('ctaTipo').onchange = notaCuenta
+$('ctaPac').addEventListener('change', () => {   // si el paciente está en el catálogo, trae su teléfono
+  const t = claveN($('ctaPac').value), p = catalogo.find((x) => [x.nombre, ...String(x.otros_nombres || '').split(', ')].some((n) => claveN(n) === t))
+  if (p?.telefono && !$('ctaTel').value) { const x = separarTel(p.telefono); if (x) { $('ctaPais').value = x.pais; $('ctaTel').value = x.num } }
+})
+$('fCta').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('ctaError').textContent = ''
+  const nombre = $('ctaPac').value.trim(), total = montoTxt($('ctaTotal').value), ant = montoTxt($('ctaAnt').value), min = montoTxt($('ctaMin').value)
+  if (nombre.length < 2) { $('ctaError').textContent = 'Escribe el nombre del paciente.'; return }
+  if (!(total > 0)) { $('ctaError').textContent = 'Escribe el precio total pactado (por ejemplo 12000).'; return }
+  if (Number.isNaN(ant) || ant < 0 || ant > total) { $('ctaError').textContent = 'El anticipo debe ser un monto entre 0 y el total.'; return }
+  if (Number.isNaN(min) || min < 0) { $('ctaError').textContent = 'El mínimo por cita debe ser un monto.'; return }
+  if (ant >= total && !confirm('El anticipo cubre todo el total: no quedaría saldo por abonar. ¿Continuar de todos modos?')) return
+  let wa = null; const crudo = $('ctaTel').value.trim()
+  if (crudo) { const x = separarTel(crudo.startsWith('+') ? crudo : (crudo.replace(/\D/g, '').length === 10 ? $('ctaPais').value + crudo : crudo)); if (!x) { $('ctaError').textContent = 'El WhatsApp debe tener 10 dígitos.'; return } wa = x.pais + x.num }
+  const concepto = $('ctaTipo').value
+  $('veloCta').classList.add('oculto')
+  await abrirCobroNuevo({ paciente: nombre, whatsapp: wa, cuenta: 'brackets', minimo_visita: min, tratamientos: 'Colocación de brackets',
+    conceptos: [{ concepto, cantidad: 1, precio_unitario: total, anticipo_unitario: ant }] })
+  toast('Guarda la cuenta y registra el anticipo')
+})
 // ---------- Bloqueos: ventana ----------
 const nesimoLunes = (y, m, n) => { const d = new Date(Date.UTC(y, m - 1, 1)), off = (8 - d.getUTCDay()) % 7; return `${y}-${String(m).padStart(2, '0')}-${String(1 + off + 7 * (n - 1)).padStart(2, '0')}` }
 const festivosLey = (y) => [[`${y}-01-01`, 'Año Nuevo'], [nesimoLunes(y, 2, 1), 'Día de la Constitución'], [nesimoLunes(y, 3, 3), 'Natalicio de Benito Juárez'], [`${y}-05-01`, 'Día del Trabajo'],
@@ -1551,7 +1607,7 @@ $('fBloq').addEventListener('submit', async (e) => {
   toast(hay ? `Bloqueo guardado. Ojo: hay ${hay} cita${hay === 1 ? '' : 's'} agendada${hay === 1 ? '' : 's'} en ese periodo.` : 'Bloqueo guardado')
   $('bMotivo').value = ''; await refrescarTrasBloqueo()
 })
-const cerrarTodo = () => { cerrar(); $('veloB').classList.add('oculto'); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
+const cerrarTodo = () => { cerrar(); $('veloCta').classList.add('oculto'); $('veloB').classList.add('oculto'); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
 ;['velo', 'veloT', 'veloP', 'veloPac'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
 document.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrarTodo))
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarTodo() })
@@ -2175,6 +2231,7 @@ const FORMAS = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Trans
 const ANTES_TRAT = { resina: 'Obturación', endodoncia: 'Curación' }
 const GRUPOS_DE = { 'Revisión de brackets': ['Revisión de brackets', 'Ortodoncia'], 'Colocación de brackets': ['Colocación de brackets', 'Ortodoncia'] }
 const TICKET = { nombre: 'Consultorio Dental', doctor: 'Dr. Alejandro Hernández', lugar: 'San Juan de los Lagos, Jalisco', direccion: 'Av. Las Palmas 26, Col. Centro, C.P. 47000', telefono: '395 785 0782' }
+const CUENTA_DIAS_SIN_ABONO = 35   // referencia para avisar: sin abono en más de 5 semanas
 let preciosCache = [], cobro = null, cobPorCita = new Map(), cobroGuardando = false
 const r2 = (n) => Math.round(Number(n) * 100) / 100
 async function cargarPrecios() {
@@ -2185,7 +2242,7 @@ async function cargarPrecios() {
 }
 const precioDe = (nombre) => preciosCache.find((p) => p.concepto === nombre)
 const cobroNuevo = (o = {}) => ({ id: null, folio: null, estado: 'abierto', cita_id: null, paciente: '', whatsapp: null, notas: '', descuentoTxt: '',
-  conceptos: [], borrar: [], pagos: [], creado_por: null, creado_en: null, ...o })
+  conceptos: [], borrar: [], pagos: [], creado_por: null, creado_en: null, cuenta: null, minimo_visita: null, ...o })
 const subtotalCobro = (c) => r2(c.conceptos.reduce((s, x) => s + x.cantidad * x.precio_unitario, 0))
 function descuentoDe(c) {   // acepta un monto (150) o un porcentaje (10%); NaN si está mal escrito
   const t = String(c.descuentoTxt || '').replace(/[$,\s]/g, '')
@@ -2202,8 +2259,14 @@ function totalesCobro(c) {
 const gruposDeTrat = (trat) => new Set(String(trat || '').split(',').map((s) => s.trim()).filter(Boolean)
   .map((t) => ANTES_TRAT[t.toLowerCase()] || t).flatMap((t) => GRUPOS_DE[t] || [t]))
 
+let cuentasAb = []   // cuentas de brackets abiertas con saldo (para avisar en las citas del paciente)
+const cuentaDe = (c) => {
+  const tel = String(c.whatsapp || '').replace(/\D/g, '').slice(-10), nom = claveN(nombreLimpio(c.paciente))
+  return cuentasAb.find((k) => (tel.length === 10 && String(k.whatsapp || '').replace(/\D/g, '').slice(-10) === tel) || (nom.length >= 5 && claveN(nombreLimpio(k.paciente)) === nom))
+}
 async function cargarCobrosDeCitas(citas) {
   cobPorCita = new Map()
+  if (puedeCobrar()) { try { const { data } = await sb.from('v_cobros').select('id, folio, paciente, whatsapp, total, pagado, saldo, minimo_visita').eq('cuenta', 'brackets').eq('estado', 'abierto'); cuentasAb = (data || []).filter((k) => Number(k.saldo) > 0.004) } catch { cuentasAb = [] } }
   if (!puedeCobrar() || !citas.length) return
   try {
     const { data } = await sb.from('v_cobros').select('id, cita_id, folio, estado, total, pagado, saldo').in('cita_id', citas.map((c) => c.id))
@@ -2241,13 +2304,17 @@ function previoDelDia(citas) {
   const lo = con.reduce((a, e) => a + e.min, 0), hi = con.reduce((a, e) => a + e.max, 0)
   return `<div class="previo">Previo de cobro del día: aprox. <b>${esc(rangoPesos(lo, hi))}</b> <small>(${con.length} cita${con.length === 1 ? '' : 's'} con estimado; es aproximado)</small></div>`
 }
+const chipCuenta = (c) => { const k = puedeCobrar() ? cuentaDe(c) : null
+  return k ? `<div class="acciones"><span class="eti t-alerta">Cuenta de brackets · saldo ${esc(pesos(Number(k.saldo)))}${Number(k.minimo_visita) ? ` · mínimo ${esc(pesos(Number(k.minimo_visita)))} por cita` : ''}</span>
+    <button class="btn ok" data-cob="${esc(k.id)}" type="button">Abonar a la cuenta</button></div>` : '' }
 function filaCobroCita(c) {
-  if (!puedeCobrar() || c.es_cal) return ''
+  if (!puedeCobrar()) return ''
+  if (c.es_cal) return chipCuenta(c)
   const k = cobPorCita.get(c.id)
-  if (k) return `<div class="acciones"><span class="eti ${Number(k.saldo) > 0.004 ? 't-alerta' : 'e-asistio'}">Cobro ${esc(pesos(Number(k.total)))} · ${Number(k.saldo) > 0.004 ? 'saldo ' + esc(pesos(Number(k.saldo))) : 'pagado ✓'}</span>
+  if (k) return chipCuenta(c) + `<div class="acciones"><span class="eti ${Number(k.saldo) > 0.004 ? 't-alerta' : 'e-asistio'}">Cobro ${esc(pesos(Number(k.total)))} · ${Number(k.saldo) > 0.004 ? 'saldo ' + esc(pesos(Number(k.saldo))) : 'pagado ✓'}</span>
     <button class="btn" data-kcita="${esc(c.id)}" type="button">Ver cobro</button></div>`
-  if (!['asistio', 'confirmada', 'agendada'].includes(c.estado)) return ''
-  return `<div class="acciones"><button class="btn ok" data-kcita="${esc(c.id)}" type="button">Cobrar</button></div>`
+  if (!['asistio', 'confirmada', 'agendada'].includes(c.estado)) return chipCuenta(c)
+  return chipCuenta(c) + `<div class="acciones"><button class="btn ok" data-kcita="${esc(c.id)}" type="button">${cuentaDe(c) ? 'Cobrar otro concepto' : 'Cobrar'}</button></div>`
 }
 
 // --- Lista de cobros ---
@@ -2502,9 +2569,15 @@ async function pintarCobros() {
       sb.from('pagos').select('monto, forma, fecha, anulado').gte('fecha', inicioDiaUTC(hoyClinica())).eq('anulado', false)])
     if (r1.error) throw r1.error
     if (r2p.error) throw r2p.error
-    const cs = r1.data || [], hoyP = r2p.data || []
+    let cs = r1.data || []; const hoyP = r2p.data || []
     const porForma = Object.fromEntries(Object.keys(FORMAS).map((f) => [f, r2(hoyP.filter((p) => p.forma === f).reduce((s, p) => s + Number(p.monto), 0))]))
     const totalHoy = r2(Object.values(porForma).reduce((s, n) => s + n, 0))
+    const rcta = await sb.from('v_cobros').select('*').eq('cuenta', 'brackets').eq('estado', 'abierto').order('creado_en')
+    if (rcta.error) throw rcta.error
+    const cuentas = rcta.data || []
+    let pagosCta = []
+    if (cuentas.length) pagosCta = (await traerTodo(() => sb.from('pagos').select('cobro_id, fecha, monto').in('cobro_id', cuentas.map((x) => x.id)).eq('anulado', false).order('fecha').order('id'))).data
+    cs = cs.filter((c) => !c.cuenta)   // las cuentas de brackets van en su propia sección
     const abiertos = cs.filter((c) => c.estado === 'abierto')
     const porCobrar = abiertos.filter((c) => Number(c.saldo) > 0.004), cobrados = abiertos.filter((c) => Number(c.saldo) <= 0.004), anulados = cs.filter((c) => c.estado === 'anulado')
     const deuda = r2(porCobrar.reduce((s, c) => s + Number(c.saldo), 0))
@@ -2512,11 +2585,30 @@ async function pintarCobros() {
       <div><div class="hora">#${esc(String(c.folio).padStart(5, '0'))}</div><div class="dur">${esc(fechaMedia(ymdDe(c.creado_en)))}</div></div>
       <div><div class="pac">${esc(c.paciente)}</div><div class="det">${esc(c.n_conceptos)} concepto${c.n_conceptos === 1 ? '' : 's'}${c.cita_id ? ' · de una cita' : ' · sin cita'}</div></div>
       <div class="der"><b>${esc(pesos(Number(c.total)))}</b>${c.estado === 'anulado' ? '<span class="eti e-cancelada">Anulado</span>' : Number(c.saldo) > 0.004 ? `<span class="eti t-alerta">Saldo ${esc(pesos(Number(c.saldo)))}</span>` : '<span class="eti e-asistio">Pagado ✓</span>'}</div></div>`
+    const hoyD = new Date(hoyClinica() + 'T12:00:00Z').getTime()
+    const cuentaTarj = (k) => {
+      const ps = pagosCta.filter((x) => x.cobro_id === k.id), ult = ps.length ? ps[ps.length - 1].fecha : null
+      const dias = ult ? Math.round((hoyD - new Date(ymdDe(ult) + 'T12:00:00Z').getTime()) / 864e5) : null
+      const tot = Number(k.total), pag = Number(k.pagado), saldo = Number(k.saldo), pc = tot ? Math.min(100, Math.round(pag / tot * 100)) : 0
+      const sinAbono = saldo > 0.004 && (dias === null || dias > CUENTA_DIAS_SIN_ABONO)
+      return `<div class="cita ${saldo > 0.004 ? 'agendada' : 'asistio'}" data-cob="${esc(k.id)}">
+        <div><div class="hora">#${esc(String(k.folio).padStart(5, '0'))}</div><div class="dur">desde ${esc(fechaMedia(ymdDe(k.creado_en)))}</div></div>
+        <div><div class="pac">${esc(k.paciente)}</div>
+          <div class="det">Total ${esc(pesos(tot))} · pagado ${esc(pesos(pag))} (${pc}%) · ${ps.length} abono${ps.length === 1 ? '' : 's'}${ult ? ` · último ${esc(fechaMedia(ymdDe(ult)))}${dias ? ` (hace ${dias} día${dias === 1 ? '' : 's'})` : ' (hoy)'}` : ''}${Number(k.minimo_visita) ? ` · mínimo ${esc(pesos(Number(k.minimo_visita)))} por cita` : ''}</div>
+          <div style="background:#EEF2F3;height:8px;border-radius:4px;margin-top:6px;overflow:hidden"><div style="width:${pc}%;background:var(--cian);height:100%"></div></div></div>
+        <div class="der"><b>${saldo > 0.004 ? 'Saldo ' + esc(pesos(saldo)) : 'Liquidada ✓'}</b>${sinAbono ? `<span class="eti t-alerta">${dias === null ? 'Sin abonos' : 'Sin abono hace ' + dias + ' días'}</span>` : ''}</div></div>`
+    }
+    const ctaActivas = cuentas.filter((k) => Number(k.saldo) > 0.004), ctaLiq = cuentas.filter((k) => Number(k.saldo) <= 0.004)
+    const saldoCtas = r2(ctaActivas.reduce((s, k) => s + Number(k.saldo), 0))
+    const bloqueCtas = `<div class="seccion">Cuentas de brackets (${ctaActivas.length}) · saldo ${esc(pesos(saldoCtas))}</div>
+      <div style="margin:0 0 8px"><button class="btn prim" type="button" data-nuevacuenta="1">＋ Abrir cuenta de brackets</button></div>` +
+      (ctaActivas.length ? `<div class="lista">${ctaActivas.map(cuentaTarj).join('')}</div>` : '<div class="vacio">No hay cuentas abiertas.</div>') +
+      (ctaLiq.length ? `<details style="margin:6px 0"><summary class="det">Liquidadas (${ctaLiq.length})</summary><div class="lista">${ctaLiq.map(cuentaTarj).join('')}</div></details>` : '')
     const bloque = (tit, lista, vacio) => `<div class="seccion">${tit} (${lista.length})</div>` + (lista.length ? `<div class="lista">${lista.map(tarj).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
     pon('numCob', porCobrar.length)
     cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
-      Por cobrar en total: <b>${esc(pesos(deuda))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
-      bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
+      Por cobrar en cobros: <b>${esc(pesos(deuda))}</b> · en cuentas de brackets: <b>${esc(pesos(saldoCtas))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
+      bloqueCtas + bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
       (anulados.length ? bloque('Anulados', anulados, '') : '')
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los cobros: ${esc(e.message)}</div>` }
 }
@@ -2549,9 +2641,10 @@ async function abrirCobro(id) {
     mostrarCobro()
   } catch (e) { toast('No se pudo abrir el cobro: ' + e.message) }
 }
+const tituloCobro = (c) => `${c.cuenta === 'brackets' ? 'Cuenta de brackets' : 'Cobro'} #${String(c.folio).padStart(5, '0')}`
 function mostrarCobro() {
   const c = cobro, anulado = c.estado === 'anulado'
-  $('kTitulo').textContent = c.id ? `Cobro #${String(c.folio).padStart(5, '0')}${anulado ? ' · ANULADO' : ''}` : 'Nuevo cobro'
+  $('kTitulo').textContent = c.id ? tituloCobro(c) + (anulado ? ' · ANULADO' : '') : (c.cuenta ? 'Nueva cuenta de brackets' : 'Nuevo cobro')
   $('kPac').value = c.paciente; $('kPac').disabled = anulado
   const t = c.whatsapp ? separarTel(c.whatsapp) : null
   $('kPais').value = t?.pais === '+1' ? '+1' : '+52'; $('kTel').value = t ? t.num : ''
@@ -2562,7 +2655,7 @@ function mostrarCobro() {
   $('bCobAnular').classList.toggle('oculto', !c.id || anulado)
   $('bCobGuardar').classList.toggle('oculto', anulado)
   $('kError').textContent = ''
-  $('kMeta').innerHTML = c.id ? [`Registrado por ${esc(c.creado_por)} · ${esc(fechaHora(c.creado_en))}`, c.cita_id ? 'Ligado a una cita de la agenda.' : 'Cobro sin cita (paciente sin agenda).',
+  $('kMeta').innerHTML = c.id ? [`Registrado por ${esc(c.creado_por)} · ${esc(fechaHora(c.creado_en))}`, c.cuenta === 'brackets' ? `Cuenta abierta: cada cita se abona aquí (mínimo ${pesos(Number(c.minimo_visita || 0))} por cita). No se cierra: queda abierta hasta liquidar.` : c.cita_id ? 'Ligado a una cita de la agenda.' : 'Cobro sin cita (paciente sin agenda).',
     anulado ? `Anulado por ${esc(c.anulado_por || '')}: ${esc(c.anulado_motivo || '')}` : '', c.whatsapp ? linkWhats(c.whatsapp) : ''].filter(Boolean).join('<br>') : ''
   pintarCobroForm()
   $('veloC').classList.remove('oculto')
@@ -2587,10 +2680,16 @@ function pintarCobroForm() {
     <span>${esc(fechaHora(p.fecha))} · ${esc(FORMAS[p.forma])}${p.es_anticipo ? ' · anticipo' : ''}<br><small>${esc(p.registrado_por)}${p.anulado ? ' · ANULADO: ' + esc(p.anulado_motivo || '') : ''}</small></span>
     <b>${esc(pesos(Number(p.monto)))}</b>${!p.anulado && !anulado ? `<button type="button" class="btn peligro" data-kanupago="${esc(p.id)}">Anular</button>` : ''}</div>`).join('') : ''
   const notas = c.conceptos.map((x) => precioDe(x.concepto)).filter((p) => p?.anticipo_nota).map((p) => `${p.concepto}: ${p.anticipo_nota.toLowerCase()}`)
-  const parcial = tt.ant < tt.total - 0.004 && tt.pagado < tt.ant
+  const cta = c.cuenta === 'brackets', minV = Number(c.minimo_visita || 0), faltaAnt = cta && tt.pagado < tt.ant - 0.004
+  const parcial = !cta && tt.ant < tt.total - 0.004 && tt.pagado < tt.ant
+  if (cta) {
+    $('kAntSug').innerHTML = faltaAnt ? `Anticipo de la cuenta: <b>${esc(pesos(r2(tt.ant - tt.pagado)))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>`
+      : tt.saldo > 0.004 ? `Abono mínimo por cita: <b>${esc(pesos(Math.min(minV || tt.saldo, tt.saldo)))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarmin="1">Usar</button>` : ''
+  } else
   $('kAntSug').innerHTML = parcial ? `Para cobrar hoy (anticipo donde aplica; lo demás completo): <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
   if (notas.length) $('kAntSug').innerHTML += `<div style="margin-top:4px">${notas.map(esc).join('<br>')}</div>`
-  if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = parcial ? r2(tt.ant - tt.pagado) : tt.saldo
+  if (cta && faltaAnt && !$('kMonto').value) $('kAnt').checked = true
+  if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = cta ? (faltaAnt ? r2(tt.ant - tt.pagado) : r2(Math.min(minV || tt.saldo, tt.saldo))) : parcial ? r2(tt.ant - tt.pagado) : tt.saldo
   const n = c.conceptos.reduce((a, x) => a + x.cantidad, 0)
   $('kBarra').classList.toggle('oculto', !c.conceptos.length && !c.pagos.length)
   $('kBarra').innerHTML = `<span>${n} tratamiento${n === 1 ? '' : 's'}${tt.d ? ' · descuento ' + esc(pesos(tt.d)) : ''}${tt.pagado ? ' · pagado ' + esc(pesos(tt.pagado)) : ''}</span><span class="k-gran">Total ${esc(pesos(tt.total))}${tt.pagado ? ` <small style="font-size:13px;font-weight:600;color:${tt.saldo > 0.004 ? 'var(--rojo)' : 'var(--verde)'}">${tt.saldo > 0.004 ? 'saldo ' + esc(pesos(tt.saldo)) : 'pagado ✓'}</small>` : ''}</span>`
@@ -2632,6 +2731,7 @@ $('veloC').addEventListener('click', async (e) => {
   else if ((b = q('[data-kmas]'))) { const x = cobro.conceptos[Number(b.dataset.kmas)]; x.cantidad = Math.min(99, x.cantidad + 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kmenos]'))) { const x = cobro.conceptos[Number(b.dataset.kmenos)]; x.cantidad = Math.max(1, x.cantidad - 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kquitar]'))) { const [x] = cobro.conceptos.splice(Number(b.dataset.kquitar), 1); if (x.id) cobro.borrar.push(x.id); $('kMonto').value = ''; pintarCobroForm() }
+  else if ((b = q('[data-kusarmin]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.min(Number(cobro.minimo_visita || 0) || tt.saldo, tt.saldo)); $('kAnt').checked = false }
   else if ((b = q('[data-kusarant]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.max(tt.ant - tt.pagado, 0)); $('kAnt').checked = true }
   else if ((b = q('[data-kanupago]'))) anularPago(b.dataset.kanupago)
 })
@@ -2678,7 +2778,7 @@ async function guardarCobro() {
     const campos = { paciente: c.paciente, whatsapp: c.whatsapp, descuento: d, notas: c.notas || null }
     if (!c.id) {
       const email = (await sb.auth.getUser()).data.user.email
-      const r = await sb.from('cobros').insert({ ...campos, cita_id: c.cita_id, creado_por: email }).select('id, folio, creado_por, creado_en')
+      const r = await sb.from('cobros').insert({ ...campos, cita_id: c.cita_id, cuenta: c.cuenta || null, minimo_visita: c.minimo_visita ?? null, creado_por: email }).select('id, folio, creado_por, creado_en')
       if (r.error) throw r.error
       if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar cobros.')
       Object.assign(c, r.data[0])
@@ -2698,7 +2798,7 @@ async function guardarCobro() {
       if (r.error) throw r.error
     }
     if (c.borrar.length) { const r = await sb.from('cobro_conceptos').delete().in('id', c.borrar).select('id'); if (r.error) throw r.error; c.borrar = [] }
-    $('kTitulo').textContent = `Cobro #${String(c.folio).padStart(5, '0')}`
+    $('kTitulo').textContent = tituloCobro(c)
     return true
   } catch (e) { $('kError').textContent = 'No se pudo guardar: ' + e.message; return false } finally { cobroGuardando = false }
 }
