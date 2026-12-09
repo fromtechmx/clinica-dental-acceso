@@ -200,6 +200,13 @@
   @media (max-width:760px) { .campo-tel { grid-column:1 / -1; } }
   .tel-pais select { width:auto; flex:none; padding-left:8px; padding-right:4px; }
   .tel-pais input { flex:1; min-width:0; }
+  .k-fila { display:grid; grid-template-columns:1fr auto 84px auto; gap:6px 8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--linea); }
+  .k-fila .k-n { grid-column:1 / -1; font-weight:600; }
+  .k-fila .k-q { display:flex; align-items:center; gap:8px; } .k-fila .k-q .btn { padding:4px 10px; }
+  .k-fila .k-p { width:84px; padding:7px 8px; text-align:right; } .k-fila .k-i { font-weight:700; text-align:right; min-width:84px; }
+  .k-tot { display:flex; justify-content:space-between; padding:3px 0; } .k-tot.grande { font-size:17px; font-weight:700; border-top:1px solid var(--linea); margin-top:3px; padding-top:6px; }
+  .k-pago { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--linea); font-size:13px; }
+  .k-pago.anulado { opacity:.55; text-decoration:line-through; } .k-pago small { color:var(--gris); }
   .est-ops { display:flex; gap:8px; flex-wrap:wrap; }
   .est-ops label { display:flex; align-items:center; gap:6px; margin:0; padding:9px 14px; border:1.5px solid #B7C6CA; border-radius:8px; background:#fff; font-weight:600; cursor:pointer; }
   .est-ops input { width:16px; height:16px; margin:0; flex:none; }
@@ -339,6 +346,7 @@
       <button data-seccion="insumos">3 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
       <button data-seccion="indicadores">4 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
       <button data-seccion="pacientes">5 · Pacientes <span class="num oculto" id="numPac"></span></button>
+      <button data-seccion="cobros" id="navCobros">6 · Cobros <span class="num oculto" id="numCob"></span></button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -474,6 +482,44 @@
   </form>
 </div>
 
+<!-- Cobro -->
+<div class="velo oculto" id="veloC">
+  <form class="hoja" id="fCob">
+    <h2 id="kTitulo">Nuevo cobro</h2>
+    <div class="campos">
+      <div class="todo"><label for="kPac">Paciente</label><input id="kPac" list="lPacientes" required maxlength="120" autocomplete="off" placeholder="Nombre (puede ser alguien sin cita)"></div>
+      <div class="todo"><label for="kTel">WhatsApp (opcional)</label>
+        <div style="display:flex;gap:6px"><select id="kPais" style="width:112px;flex:none"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select>
+          <input id="kTel" type="tel" inputmode="tel" placeholder="10 dígitos" style="flex:1;min-width:0"></div></div>
+      <div class="todo" id="kSug"></div>
+      <div class="todo" id="kAgregarFila"><label for="kConcepto">Agregar tratamiento (puedes agregar varios)</label>
+        <div style="display:flex;gap:6px"><select id="kConcepto" style="flex:1;min-width:0"></select>
+          <input id="kCant" type="number" min="1" max="99" value="1" style="width:70px;flex:none" aria-label="Cantidad"><button class="btn" type="button" id="kAgregar">Agregar</button></div></div>
+      <div class="todo" id="kLista"></div>
+      <div class="todo"><label for="kDesc">Descuento (monto o %, por ejemplo 150 o 10%)</label><input id="kDesc" inputmode="decimal" maxlength="10" placeholder="Sin descuento"></div>
+      <div class="todo" id="kTotales"></div>
+      <div class="todo" id="kPagos"></div>
+      <div class="todo" id="kPagar" style="border:1.5px dashed #B7C6CA;border-radius:10px;padding:10px">
+        <label>Registrar un pago o anticipo</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="kMonto" inputmode="decimal" placeholder="Monto $" style="flex:1;min-width:110px" aria-label="Monto del pago">
+          <select id="kForma" style="width:150px;flex:none" aria-label="Forma de pago"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option></select>
+          <button class="btn ok" type="button" id="kPagarBtn">Registrar pago</button></div>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="kAnt" style="width:auto"> Es anticipo</label>
+        <div class="det" id="kAntSug" style="margin-top:4px"></div></div>
+      <div class="todo"><label for="kNotas">Notas</label><textarea id="kNotas" maxlength="300"></textarea></div>
+    </div>
+    <div class="error" id="kError"></div>
+    <div class="meta" id="kMeta"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" id="bCobCerrar">Cerrar</button>
+      <button class="btn peligro oculto" type="button" id="bCobAnular">Anular cobro</button>
+      <button class="btn" type="button" id="bCobTicket">Ticket PDF</button>
+      <button class="btn prim" type="submit" id="bCobGuardar">Guardar</button>
+    </div>
+  </form>
+</div>
+
 <!-- Alta de paciente -->
 <div class="velo oculto" id="veloPac">
   <form class="hoja" id="fPac">
@@ -514,7 +560,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.10', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.21.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -775,6 +821,7 @@ function tarjeta(c, conAcciones = false) {
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin WhatsApp</span>'}</div></div>
     <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${c.trabajos_sin_llegar > 0 && ACTIVAS.includes(c.estado) ? '<span class="eti t-alerta">Trabajo de lab sin llegar</span>' : ''}</div>
     ${filaAvisos(c)}
+    ${filaCobroCita(c)}
     ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
       <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
@@ -790,10 +837,11 @@ async function pintar() {
   const cont = $('contenido')
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
-  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente' }[seccion]
+  $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente', cobros: '+ Nuevo cobro' }[seccion]
   $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
   if (seccion === 'indicadores') { $('navFechas').classList.add('oculto'); await pintarIndicadores(); contarAlertas(); return }
   if (seccion === 'pacientes') { $('navFechas').classList.add('oculto'); await pintarPacientes(); contarAlertas(); return }
+  if (seccion === 'cobros') { $('navFechas').classList.add('oculto'); await pintarCobros(); return }
   if (seccion !== 'agenda') { $('navFechas').classList.add('oculto'); await (seccion === 'trabajos' ? pintarTrabajos() : pintarInsumos()); contarAlertas(); return }
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
   $('navFechas').classList.toggle('oculto', vista === 'pendientes')
@@ -803,6 +851,7 @@ async function pintar() {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
       const [cc, bk] = await Promise.all([cargar(fecha, sumaDias(fecha, 1)), ocupadoCalendar(fecha)])
       citasCache = cc
+      await cargarCobrosDeCitas(citasCache)
       if (!catalogo.length) await cargarPacientes()
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada' || c.origen === 'calendar')   // las canceladas que venían de Calendar se quedan a la vista, marcadas
@@ -1208,6 +1257,10 @@ $('contenido').addEventListener('click', (e) => {
   if (it) { abrirTrabajo(trabCache.find((t) => t.id === it.dataset.trab)); return }
   const ip = e.target.closest('[data-ped]')
   if (ip) { abrirPedido(pedCache.find((x) => x.id === ip.dataset.ped)); return }
+  const kc = e.target.closest('[data-kcita]')
+  if (kc) { e.stopPropagation(); abrirCobroDeCita(kc.dataset.kcita); return }
+  const kb = e.target.closest('[data-cob]')
+  if (kb) { abrirCobro(kb.dataset.cob); return }
   const accC = e.target.closest('[data-calacc]')
   if (accC) { e.stopPropagation(); marcarCitaDeCalendar(accC.dataset.id, accC.dataset.calacc); return }
   const acc = e.target.closest('[data-accion]')
@@ -1230,7 +1283,7 @@ $('bAnt').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? -7 : -1
 $('bSig').onclick = () => { fecha = sumaDias(fecha, vista === 'semana' ? 7 : 1); pintar() }
 $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
-$('bNueva').onclick = () => (['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : seccion === 'pacientes' ? abrirPaciente() : abrirPedido(null))
+$('bNueva').onclick = () => (seccion === 'cobros' ? abrirCobroNuevo() : ['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : seccion === 'pacientes' ? abrirPaciente() : abrirPedido(null))
 $('bCerrar').onclick = cerrar
 const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
 ;['velo', 'veloT', 'veloP', 'veloPac'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
@@ -1744,6 +1797,12 @@ async function contarAlertas() {
     const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
     pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length)
   } catch { /* solo informativo */ }
+  if (rolActual !== 'asistente_virtual') {
+    try {
+      const { count } = await sb.from('v_cobros').select('id', { count: 'exact', head: true }).eq('estado', 'abierto').gt('saldo', 0)
+      pon('numCob', count || 0)
+    } catch { /* solo informativo */ }
+  }
   try {
     const [{ data: pr }, { count }] = await Promise.all([sb.rpc('pares_parecidos'),
       sb.from('pacientes').select('id', { count: 'exact', head: true }).eq('activo', true).eq('revisar', true)])
@@ -1758,6 +1817,377 @@ async function cargarCatalogos() {
   $('lLabs').innerHTML = base(uni(l.data, 'laboratorio'), ['Dora', 'AGS', 'TEPA', 'ALVANE']).map((x) => `<option value="${esc(x)}">`).join('')
   $('lProvs').innerHTML = base(uni(p.data, 'proveedor'), ['TEPA', 'AGS']).map((x) => `<option value="${esc(x)}">`).join('')
 }
+
+// ---------- Cobros ----------
+// Precios en la tabla `precios`; cobros por cita o SIN cita (paciente que llega sin agenda); varios tratamientos con cantidad;
+// descuento (monto o %), pagos/abonos (efectivo, tarjeta, transferencia) y ticket en PDF para mandar por WhatsApp.
+// Solo recepción, doctor y admin. Un pago no se borra: se anula con motivo.
+const FORMAS = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' }
+const ANTES_TRAT = { resina: 'Obturación', endodoncia: 'Curación' }
+const GRUPOS_DE = { 'Revisión de brackets': ['Revisión de brackets', 'Ortodoncia'], 'Colocación de brackets': ['Colocación de brackets', 'Ortodoncia'] }
+const TICKET = { nombre: 'Consultorio Dental', doctor: 'Dr. Alejandro Hernández', lugar: 'San Juan de los Lagos, Jalisco', direccion: '', telefono: '' }   // dirección y teléfono: pendientes de confirmar
+let preciosCache = [], cobro = null, cobPorCita = new Map(), cobroGuardando = false
+const r2 = (n) => Math.round(Number(n) * 100) / 100
+async function cargarPrecios() {
+  if (preciosCache.length) return preciosCache
+  const { data, error } = await sb.from('precios').select('*').eq('activo', true).order('orden')
+  if (error) throw error
+  return (preciosCache = data || [])
+}
+const precioDe = (nombre) => preciosCache.find((p) => p.concepto === nombre)
+const cobroNuevo = (o = {}) => ({ id: null, folio: null, estado: 'abierto', cita_id: null, paciente: '', whatsapp: null, notas: '', descuentoTxt: '',
+  conceptos: [], borrar: [], pagos: [], creado_por: null, creado_en: null, ...o })
+const subtotalCobro = (c) => r2(c.conceptos.reduce((s, x) => s + x.cantidad * x.precio_unitario, 0))
+function descuentoDe(c) {   // acepta un monto (150) o un porcentaje (10%); NaN si está mal escrito
+  const t = String(c.descuentoTxt || '').replace(/[$,\s]/g, '')
+  if (!t) return 0
+  const sub = subtotalCobro(c)
+  if (/^\d+(\.\d+)?%$/.test(t)) return r2(Math.min(sub, sub * parseFloat(t) / 100))
+  return /^\d+(\.\d{1,2})?$/.test(t) ? r2(Number(t)) : NaN
+}
+function totalesCobro(c) {
+  const sub = subtotalCobro(c), d = descuentoDe(c), total = r2(Math.max(sub - (Number.isNaN(d) ? 0 : d), 0))
+  const pagado = r2(c.pagos.filter((p) => !p.anulado).reduce((s, p) => s + Number(p.monto), 0))
+  return { sub, d, total, pagado, saldo: r2(total - pagado), ant: r2(c.conceptos.reduce((s, x) => s + x.cantidad * (x.anticipo_unitario || 0), 0)) }
+}
+const gruposDeTrat = (trat) => new Set(String(trat || '').split(',').map((s) => s.trim()).filter(Boolean)
+  .map((t) => ANTES_TRAT[t.toLowerCase()] || t).flatMap((t) => GRUPOS_DE[t] || [t]))
+
+async function cargarCobrosDeCitas(citas) {
+  cobPorCita = new Map()
+  if (rolActual === 'asistente_virtual' || !citas.length) return
+  try {
+    const { data } = await sb.from('v_cobros').select('id, cita_id, folio, estado, total, pagado, saldo').in('cita_id', citas.map((c) => c.id))
+    for (const r of data || []) if (r.estado !== 'anulado') cobPorCita.set(r.cita_id, r)
+  } catch { /* solo informativo */ }
+}
+function filaCobroCita(c) {
+  if (rolActual === 'asistente_virtual' || c.es_cal) return ''
+  const k = cobPorCita.get(c.id)
+  if (k) return `<div class="acciones"><span class="eti ${Number(k.saldo) > 0.004 ? 't-alerta' : 'e-asistio'}">Cobro ${esc(pesos(Number(k.total)))} · ${Number(k.saldo) > 0.004 ? 'saldo ' + esc(pesos(Number(k.saldo))) : 'pagado ✓'}</span>
+    <button class="btn" data-kcita="${esc(c.id)}" type="button">Ver cobro</button></div>`
+  if (!['asistio', 'confirmada', 'agendada'].includes(c.estado)) return ''
+  return `<div class="acciones"><button class="btn ok" data-kcita="${esc(c.id)}" type="button">Cobrar</button></div>`
+}
+
+// --- Lista de cobros ---
+async function pintarCobros() {
+  const cont = $('contenido')
+  cont.innerHTML = '<div class="vacio">Cargando cobros…</div>'
+  try {
+    await cargarPrecios()
+    const desde = new Date(Date.now() - 45 * 864e5).toISOString()
+    const [r1, r2p] = await Promise.all([
+      sb.from('v_cobros').select('*').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(300),
+      sb.from('pagos').select('monto, forma, fecha, anulado').gte('fecha', inicioDiaUTC(hoyClinica())).eq('anulado', false)])
+    if (r1.error) throw r1.error
+    if (r2p.error) throw r2p.error
+    const cs = r1.data || [], hoyP = r2p.data || []
+    const porForma = Object.fromEntries(Object.keys(FORMAS).map((f) => [f, r2(hoyP.filter((p) => p.forma === f).reduce((s, p) => s + Number(p.monto), 0))]))
+    const totalHoy = r2(Object.values(porForma).reduce((s, n) => s + n, 0))
+    const abiertos = cs.filter((c) => c.estado === 'abierto')
+    const porCobrar = abiertos.filter((c) => Number(c.saldo) > 0.004), cobrados = abiertos.filter((c) => Number(c.saldo) <= 0.004), anulados = cs.filter((c) => c.estado === 'anulado')
+    const deuda = r2(porCobrar.reduce((s, c) => s + Number(c.saldo), 0))
+    const tarj = (c) => `<div class="cita ${Number(c.saldo) > 0.004 && c.estado === 'abierto' ? 'agendada' : c.estado === 'anulado' ? 'cancelada' : 'asistio'}" data-cob="${esc(c.id)}">
+      <div><div class="hora">#${esc(String(c.folio).padStart(5, '0'))}</div><div class="dur">${esc(fechaMedia(ymdDe(c.creado_en)))}</div></div>
+      <div><div class="pac">${esc(c.paciente)}</div><div class="det">${esc(c.n_conceptos)} concepto${c.n_conceptos === 1 ? '' : 's'}${c.cita_id ? ' · de una cita' : ' · sin cita'}</div></div>
+      <div class="der"><b>${esc(pesos(Number(c.total)))}</b>${c.estado === 'anulado' ? '<span class="eti e-cancelada">Anulado</span>' : Number(c.saldo) > 0.004 ? `<span class="eti t-alerta">Saldo ${esc(pesos(Number(c.saldo)))}</span>` : '<span class="eti e-asistio">Pagado ✓</span>'}</div></div>`
+    const bloque = (tit, lista, vacio) => `<div class="seccion">${tit} (${lista.length})</div>` + (lista.length ? `<div class="lista">${lista.map(tarj).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
+    pon('numCob', porCobrar.length)
+    cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
+      Por cobrar en total: <b>${esc(pesos(deuda))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
+      bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
+      (anulados.length ? bloque('Anulados', anulados, '') : '')
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los cobros: ${esc(e.message)}</div>` }
+}
+const pon = (id, n) => { const el = $(id); if (el) { el.textContent = n; el.classList.toggle('oculto', !n) } }
+
+// --- Formulario de cobro ---
+async function abrirCobroNuevo(datos = {}) {
+  try { await cargarPrecios() } catch (e) { toast('No se pudo leer la lista de precios: ' + e.message); return }
+  cobro = cobroNuevo(datos)
+  mostrarCobro()
+}
+async function abrirCobroDeCita(id) {
+  const k = cobPorCita.get(id)
+  if (k) return abrirCobro(k.id)
+  const c = citasCache.find((x) => x.id === id)
+  if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  await abrirCobroNuevo({ cita_id: c.id, paciente: c.paciente, whatsapp: c.whatsapp || null, tratamientos: c.tratamiento || '' })
+}
+async function abrirCobro(id) {
+  try {
+    await cargarPrecios()
+    const [a, b, d] = await Promise.all([sb.from('cobros').select('*').eq('id', id), sb.from('cobro_conceptos').select('*').eq('cobro_id', id).order('creado_en'),
+      sb.from('pagos').select('*').eq('cobro_id', id).order('fecha')])
+    for (const r of [a, b, d]) if (r.error) throw r.error
+    const x = a.data?.[0]
+    if (!x) { toast('No se encontró el cobro'); return }
+    cobro = cobroNuevo({ ...x, notas: x.notas || '', descuentoTxt: Number(x.descuento) ? String(Number(x.descuento)) : '',
+      conceptos: (b.data || []).map((k) => ({ id: k.id, concepto: k.concepto, cantidad: k.cantidad, precio_unitario: Number(k.precio_unitario), anticipo_unitario: k.anticipo_unitario == null ? null : Number(k.anticipo_unitario) })),
+      pagos: d.data || [] })
+    mostrarCobro()
+  } catch (e) { toast('No se pudo abrir el cobro: ' + e.message) }
+}
+function mostrarCobro() {
+  const c = cobro, anulado = c.estado === 'anulado'
+  $('kTitulo').textContent = c.id ? `Cobro #${String(c.folio).padStart(5, '0')}${anulado ? ' · ANULADO' : ''}` : 'Nuevo cobro'
+  $('kPac').value = c.paciente; $('kPac').disabled = anulado
+  const t = c.whatsapp ? separarTel(c.whatsapp) : null
+  $('kPais').value = t?.pais === '+1' ? '+1' : '+52'; $('kTel').value = t ? t.num : ''
+  $('kDesc').value = c.descuentoTxt; $('kNotas').value = c.notas
+  // selector de conceptos agrupado por tipo; los sugeridos por el tratamiento de la cita van arriba
+  const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
+  $('kConcepto').innerHTML = '<option value="">Elige un tratamiento de la lista…</option>' + grupos.map((g) =>
+    `<optgroup label="${esc(g)}">${preciosCache.filter((p) => (p.grupo || 'Otros') === g).map((p) => `<option value="${esc(p.id)}">${esc(p.concepto)} — ${esc(pesos(Number(p.precio)))}${p.por_validar ? ' (precio por validar)' : ''}</option>`).join('')}</optgroup>`).join('')
+  const gs = gruposDeTrat(c.tratamientos)
+  const sug = gs.size ? preciosCache.filter((p) => gs.has(p.grupo)) : []
+  $('kSug').innerHTML = sug.length && !anulado ? `<label class="det" style="display:block;margin-bottom:4px">Sugeridos según el tratamiento de la cita (toca para agregar)</label>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${sug.map((p) => `<button type="button" class="btn" style="padding:6px 10px;font-size:13px" data-ksug="${esc(p.id)}">+ ${esc(p.concepto)} · ${esc(pesos(Number(p.precio)))}</button>`).join('')}</div>` : ''
+  $('kAgregarFila').classList.toggle('oculto', anulado)
+  $('kPagar').classList.toggle('oculto', anulado)
+  $('bCobAnular').classList.toggle('oculto', !c.id || anulado)
+  $('bCobGuardar').classList.toggle('oculto', anulado)
+  $('kError').textContent = ''
+  $('kMeta').innerHTML = c.id ? [`Registrado por ${esc(c.creado_por)} · ${esc(fechaHora(c.creado_en))}`, c.cita_id ? 'Ligado a una cita de la agenda.' : 'Cobro sin cita (paciente sin agenda).',
+    anulado ? `Anulado por ${esc(c.anulado_por || '')}: ${esc(c.anulado_motivo || '')}` : '', c.whatsapp ? linkWhats(c.whatsapp) : ''].filter(Boolean).join('<br>') : ''
+  pintarCobroForm()
+  $('veloC').classList.remove('oculto')
+}
+function pintarCobroForm() {
+  const c = cobro, anulado = c.estado === 'anulado', tt = totalesCobro(c)
+  $('kLista').innerHTML = c.conceptos.length ? c.conceptos.map((x, i) => {
+    const p = precioDe(x.concepto)
+    return `<div class="k-fila"><div class="k-n">${esc(x.concepto)}${p?.por_validar ? ' <span class="eti t-alerta">precio por validar</span>' : ''}${p?.anticipo_nota ? `<div class="det" style="font-size:12px">${esc(p.anticipo_nota)}</div>` : ''}</div>
+      <div class="k-q">${anulado ? `<b>${esc(x.cantidad)}</b>` : `<button type="button" class="btn" data-kmenos="${i}">−</button><b>${esc(x.cantidad)}</b><button type="button" class="btn" data-kmas="${i}">+</button>`}</div>
+      <input class="k-p" data-kprecio="${i}" inputmode="decimal" value="${esc(x.precio_unitario)}" ${anulado ? 'disabled' : ''} aria-label="Precio unitario">
+      <div class="k-i">${esc(pesos(x.cantidad * x.precio_unitario))}</div>
+      ${anulado ? '' : `<button type="button" class="btn peligro" data-kquitar="${i}" aria-label="Quitar">✕</button>`}</div>`
+  }).join('') : '<div class="vacio" style="padding:10px">Aún no hay tratamientos en este cobro. Puedes agregar varios.</div>'
+  const dMal = Number.isNaN(tt.d) || tt.d > tt.sub
+  $('kTotales').innerHTML = `<div class="k-tot"><span>Subtotal</span><b>${esc(pesos(tt.sub))}</b></div>
+    ${tt.d || dMal ? `<div class="k-tot"><span>Descuento</span><b style="color:${dMal ? 'var(--rojo)' : 'inherit'}">${dMal ? 'revisa el descuento' : '− ' + esc(pesos(tt.d))}</b></div>` : ''}
+    <div class="k-tot grande"><span>Total</span><b>${esc(pesos(tt.total))}</b></div>
+    <div class="k-tot"><span>Pagado</span><b>${esc(pesos(tt.pagado))}</b></div>
+    <div class="k-tot grande"><span>Saldo</span><b style="color:${tt.saldo > 0.004 ? 'var(--rojo)' : 'var(--verde)'}">${tt.saldo > 0.004 ? esc(pesos(tt.saldo)) : 'Pagado ✓'}</b></div>`
+  $('kPagos').innerHTML = c.pagos.length ? `<label class="det" style="display:block;margin-bottom:4px">Pagos registrados</label>` + c.pagos.map((p) => `<div class="k-pago ${p.anulado ? 'anulado' : ''}">
+    <span>${esc(fechaHora(p.fecha))} · ${esc(FORMAS[p.forma])}${p.es_anticipo ? ' · anticipo' : ''}<br><small>${esc(p.registrado_por)}${p.anulado ? ' · ANULADO: ' + esc(p.anulado_motivo || '') : ''}</small></span>
+    <b>${esc(pesos(Number(p.monto)))}</b>${!p.anulado && !anulado ? `<button type="button" class="btn peligro" data-kanupago="${esc(p.id)}">Anular</button>` : ''}</div>`).join('') : ''
+  const notas = c.conceptos.map((x) => precioDe(x.concepto)).filter((p) => p?.anticipo_nota).map((p) => `${p.concepto}: ${p.anticipo_nota.toLowerCase()}`)
+  $('kAntSug').innerHTML = tt.ant > 0 && tt.pagado < tt.ant ? `Anticipo sugerido por la lista: <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
+  if (notas.length) $('kAntSug').innerHTML += `<div style="margin-top:4px">${notas.map(esc).join('<br>')}</div>`
+  if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = tt.saldo
+}
+function agregarConcepto(precioId, cant = 1) {
+  const p = preciosCache.find((x) => x.id === precioId)
+  if (!p) return
+  const ya = cobro.conceptos.find((x) => x.concepto === p.concepto)
+  if (ya) ya.cantidad = Math.min(99, ya.cantidad + cant)
+  else cobro.conceptos.push({ id: null, concepto: p.concepto, cantidad: cant, precio_unitario: Number(p.precio), anticipo_unitario: p.anticipo == null ? null : Number(p.anticipo) })
+  $('kMonto').value = ''
+  pintarCobroForm()
+}
+$('veloC').addEventListener('click', async (e) => {
+  const q = (s) => e.target.closest(s)
+  let b
+  if ((b = q('[data-ksug]'))) agregarConcepto(b.dataset.ksug)
+  else if ((b = q('[data-kmas]'))) { const x = cobro.conceptos[Number(b.dataset.kmas)]; x.cantidad = Math.min(99, x.cantidad + 1); $('kMonto').value = ''; pintarCobroForm() }
+  else if ((b = q('[data-kmenos]'))) { const x = cobro.conceptos[Number(b.dataset.kmenos)]; x.cantidad = Math.max(1, x.cantidad - 1); $('kMonto').value = ''; pintarCobroForm() }
+  else if ((b = q('[data-kquitar]'))) { const [x] = cobro.conceptos.splice(Number(b.dataset.kquitar), 1); if (x.id) cobro.borrar.push(x.id); $('kMonto').value = ''; pintarCobroForm() }
+  else if ((b = q('[data-kusarant]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.max(tt.ant - tt.pagado, 0)); $('kAnt').checked = true }
+  else if ((b = q('[data-kanupago]'))) anularPago(b.dataset.kanupago)
+})
+$('kAgregar').onclick = () => {
+  const id = $('kConcepto').value
+  if (!id) { toast('Elige primero un tratamiento de la lista'); return }
+  const n = Math.min(99, Math.max(1, parseInt($('kCant').value, 10) || 1))
+  agregarConcepto(id, n); $('kCant').value = '1'; $('kConcepto').value = ''
+}
+$('veloC').addEventListener('input', (e) => {
+  const pr = e.target.closest('[data-kprecio]')
+  if (pr) {
+    const v = pr.value.replace(/[$,\s]/g, ''), x = cobro.conceptos[Number(pr.dataset.kprecio)]
+    if (/^\d+(\.\d{1,2})?$/.test(v)) { x.precio_unitario = Number(v); pr.style.borderColor = ''; refrescarTotales() } else pr.style.borderColor = 'var(--rojo)'
+  } else if (e.target.id === 'kDesc') { cobro.descuentoTxt = e.target.value; refrescarTotales() }
+})
+function refrescarTotales() {   // sin repintar las filas (para no perder el cursor al teclear)
+  const keep = document.activeElement, ini = keep?.selectionStart
+  const montoPrev = $('kMonto').value
+  pintarCobroForm(); $('kMonto').value = montoPrev
+  if (keep?.dataset?.kprecio !== undefined) { const n = document.querySelector(`[data-kprecio="${keep.dataset.kprecio}"]`); n?.focus(); try { n.setSelectionRange(ini, ini) } catch { /* sin cursor */ } }
+}
+const cerrarCobro = () => { $('veloC').classList.add('oculto'); $('kMonto').value = ''; $('kAnt').checked = false; cobro = null }
+$('bCobCerrar').onclick = cerrarCobro
+
+function leerCabecera() {   // pasa lo escrito en el formulario al objeto `cobro`; regresa un mensaje de error o ''
+  const c = cobro
+  c.paciente = $('kPac').value.trim(); c.notas = $('kNotas').value.trim(); c.descuentoTxt = $('kDesc').value
+  if (c.paciente.length < 2) return 'Escribe el nombre del paciente.'
+  const crudo = $('kTel').value.trim()
+  if (crudo) {
+    const x = separarTel(crudo.startsWith('+') ? crudo : (crudo.replace(/\D/g, '').length === 10 ? $('kPais').value + crudo : crudo))
+    if (!x) return 'El WhatsApp debe tener 10 dígitos (elige +52 México o +1 EE. UU.).'
+    c.whatsapp = x.pais + x.num
+  } else c.whatsapp = null
+  if (!c.conceptos.length) return 'Agrega al menos un tratamiento.'
+  const tt = totalesCobro(c)
+  if (Number.isNaN(tt.d)) return 'El descuento debe ser un monto (150) o un porcentaje (10%).'
+  if (tt.d > tt.sub) return 'El descuento no puede ser mayor que el subtotal.'
+  if (tt.pagado > tt.total + 0.004) return `Ya hay ${pesos(tt.pagado)} pagados: el total no puede quedar por debajo. Anula primero el pago que sobra.`
+  return ''
+}
+async function guardarCobro() {
+  if (cobroGuardando) return false
+  const err = leerCabecera()
+  if (err) { $('kError').textContent = err; return false }
+  cobroGuardando = true
+  const c = cobro, d = descuentoDe(c)
+  try {
+    const campos = { paciente: c.paciente, whatsapp: c.whatsapp, descuento: d, notas: c.notas || null }
+    if (!c.id) {
+      const email = (await sb.auth.getUser()).data.user.email
+      const r = await sb.from('cobros').insert({ ...campos, cita_id: c.cita_id, creado_por: email }).select('id, folio, creado_por, creado_en')
+      if (r.error) throw r.error
+      if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar cobros.')
+      Object.assign(c, r.data[0])
+    } else {
+      const r = await sb.from('cobros').update(campos).eq('id', c.id).select('id')
+      if (r.error) throw r.error
+      if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para editar este cobro.')
+    }
+    // tratamientos: se agregan los nuevos primero, luego se actualizan y al final se quitan los retirados
+    for (const x of c.conceptos.filter((k) => !k.id)) {
+      const r = await sb.from('cobro_conceptos').insert({ cobro_id: c.id, concepto: x.concepto, cantidad: x.cantidad, precio_unitario: x.precio_unitario, anticipo_unitario: x.anticipo_unitario }).select('id')
+      if (r.error) throw r.error
+      x.id = r.data?.[0]?.id
+    }
+    for (const x of c.conceptos.filter((k) => k.id && !k.nuevo)) {
+      const r = await sb.from('cobro_conceptos').update({ cantidad: x.cantidad, precio_unitario: x.precio_unitario }).eq('id', x.id).select('id')
+      if (r.error) throw r.error
+    }
+    if (c.borrar.length) { const r = await sb.from('cobro_conceptos').delete().in('id', c.borrar).select('id'); if (r.error) throw r.error; c.borrar = [] }
+    $('kTitulo').textContent = `Cobro #${String(c.folio).padStart(5, '0')}`
+    return true
+  } catch (e) { $('kError').textContent = 'No se pudo guardar: ' + e.message; return false } finally { cobroGuardando = false }
+}
+$('fCob').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  if (await guardarCobro()) { toast('Cobro guardado'); await refrescarDespuesDeCobro(); cerrarCobro() }
+})
+async function refrescarDespuesDeCobro() { await pintar(); contarAlertas() }
+
+$('kPagarBtn').onclick = async () => {
+  $('kError').textContent = ''
+  const v = $('kMonto').value.replace(/[$,\s]/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { $('kError').textContent = 'Escribe el monto del pago, por ejemplo 500 o 1250.50'; return }
+  if (!(await guardarCobro())) return
+  const tt = totalesCobro(cobro), monto = Number(v)
+  if (monto > tt.saldo + 0.004) { $('kError').textContent = `El pago (${pesos(monto)}) es mayor que el saldo (${pesos(tt.saldo)}).`; return }
+  const email = (await sb.auth.getUser()).data.user.email
+  const r = await sb.from('pagos').insert({ cobro_id: cobro.id, monto, forma: $('kForma').value, es_anticipo: $('kAnt').checked, registrado_por: email }).select('id, fecha')
+  if (r.error || !r.data?.length) { $('kError').textContent = 'No se pudo registrar el pago: ' + (r.error?.message || 'sin permiso'); return }
+  cobro.pagos.push({ id: r.data[0].id, cobro_id: cobro.id, monto, forma: $('kForma').value, es_anticipo: $('kAnt').checked, registrado_por: email, fecha: r.data[0].fecha || new Date().toISOString(), anulado: false })
+  $('kMonto').value = ''; $('kAnt').checked = false
+  toast(`Pago de ${pesos(monto)} registrado`)
+  pintarCobroForm(); refrescarDespuesDeCobro()
+}
+async function anularPago(id) {
+  const p = cobro.pagos.find((x) => x.id === id)
+  const motivo = prompt(`¿Por qué se anula el pago de ${pesos(Number(p.monto))}? (obligatorio)`, '')
+  if (motivo === null) return
+  if (!motivo.trim()) { toast('Escribe el motivo para anular el pago'); return }
+  const r = await sb.from('pagos').update({ anulado: true, anulado_motivo: motivo.trim().slice(0, 200) }).eq('id', id).select('id')
+  if (r.error || !r.data?.length) { toast('No se pudo anular: ' + (r.error?.message || 'sin permiso')); return }
+  Object.assign(p, { anulado: true, anulado_motivo: motivo.trim(), anulado_por: 'tú' })
+  $('kMonto').value = ''; toast('Pago anulado'); pintarCobroForm(); refrescarDespuesDeCobro()
+}
+$('bCobAnular').onclick = async () => {
+  const tt = totalesCobro(cobro)
+  if (tt.pagado > 0.004) { toast('Primero anula los pagos de este cobro'); return }
+  const motivo = prompt('¿Por qué se anula este cobro? (obligatorio)', '')
+  if (motivo === null) return
+  if (!motivo.trim()) { toast('Escribe el motivo'); return }
+  const r = await sb.from('cobros').update({ estado: 'anulado', anulado_motivo: motivo.trim().slice(0, 200) }).eq('id', cobro.id).select('id')
+  if (r.error || !r.data?.length) { toast('No se pudo anular: ' + (r.error?.message || 'sin permiso')); return }
+  toast('Cobro anulado'); cerrarCobro(); refrescarDespuesDeCobro()
+}
+
+// --- Ticket en PDF (jsPDF, archivo propio en app/vendor; se carga solo al generar el primer ticket) ---
+let jsPdfListo = null
+function cargarJsPdf() {
+  if (window.jspdf) return Promise.resolve()
+  return (jsPdfListo ||= new Promise((ok, mal) => {
+    const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js'
+    s.onload = ok; s.onerror = () => { jsPdfListo = null; mal(new Error('No se pudo cargar el generador de PDF')) }
+    document.head.appendChild(s)
+  }))
+}
+async function logoDataUrl() {
+  try {
+    const img = new Image(); img.src = 'logo-consultorio.png'; await img.decode()
+    const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight
+    cv.getContext('2d').drawImage(img, 0, 0)
+    return { url: cv.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight }
+  } catch { return null }
+}
+function dibujarTicket(doc, c, logo) {   // regresa la altura usada (mm); sirve para medir y para dibujar
+  const W = 80, M = 5, ancho = W - 2 * M, tt = totalesCobro(c)
+  let y = 6
+  const centro = (t, tam, neg) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); doc.setFontSize(tam); doc.text(t, W / 2, y, { align: 'center' }); y += tam * 0.45 + 1 }
+  const linea = () => { doc.setDrawColor(150); doc.setLineWidth(0.2); doc.line(M, y, W - M, y); y += 3 }
+  const par = (a, b, neg, tam = 9) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); doc.setFontSize(tam); doc.text(a, M, y); doc.text(b, W - M, y, { align: 'right' }); y += tam * 0.42 + 1.2 }
+  if (logo) { const w = 38, h = w * logo.h / logo.w; doc.addImage(logo.url, 'PNG', (W - w) / 2, y, w, h); y += h + 3 }
+  centro(TICKET.nombre, 11, true); centro(TICKET.doctor, 9)
+  if (TICKET.direccion) centro(TICKET.direccion, 8)
+  centro(TICKET.lugar, 8); if (TICKET.telefono) centro('Tel. ' + TICKET.telefono, 8)
+  y += 1; linea()
+  par(`RECIBO No. ${String(c.folio).padStart(5, '0')}`, new Intl.DateTimeFormat('es-MX', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' }).format(new Date(c.creado_en || Date.now())), true, 9)
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
+  for (const l of doc.splitTextToSize('Paciente: ' + c.paciente, ancho)) { doc.text(l, M, y); y += 4 }
+  y += 1; linea()
+  for (const x of c.conceptos) {
+    const ls = doc.splitTextToSize(`${x.cantidad > 1 ? x.cantidad + ' × ' : ''}${x.concepto}`, ancho - 24)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
+    ls.forEach((l, i) => { doc.text(l, M, y); if (i === 0) doc.text(pesos(x.cantidad * x.precio_unitario), W - M, y, { align: 'right' }); y += 4 })
+    if (x.cantidad > 1) { doc.setFontSize(7.5); doc.setTextColor(110); doc.text(`${x.cantidad} × ${pesos(x.precio_unitario)}`, M + 2, y - 0.5); doc.setTextColor(0); y += 3 }
+  }
+  linea()
+  par('Subtotal', pesos(tt.sub))
+  if (tt.d > 0) par('Descuento', '- ' + pesos(tt.d))
+  par('TOTAL', pesos(tt.total), true, 11)
+  const pagos = c.pagos.filter((p) => !p.anulado)
+  if (pagos.length) {
+    y += 1; doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('Pagos', M, y); y += 4
+    for (const p of pagos) par(`${new Intl.DateTimeFormat('es-MX', { timeZone: TZ, dateStyle: 'short' }).format(new Date(p.fecha))} ${FORMAS[p.forma]}${p.es_anticipo ? ' (anticipo)' : ''}`, pesos(Number(p.monto)), false, 8.5)
+    par('Pagado', pesos(tt.pagado), true)
+  }
+  par(tt.saldo > 0.004 ? 'SALDO PENDIENTE' : 'PAGADO', tt.saldo > 0.004 ? pesos(tt.saldo) : 'Liquidado', true, 10)
+  y += 2; linea()
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(90)
+  for (const l of doc.splitTextToSize('Recibo de pago. No es comprobante fiscal (no es factura). Conserva este recibo.', ancho)) { doc.text(l, W / 2, y, { align: 'center' }); y += 3.4 }
+  doc.setTextColor(0)
+  return y + 5
+}
+async function ticketCobro() {
+  $('kError').textContent = ''
+  if (!(await guardarCobro())) return
+  try {
+    await cargarJsPdf()
+    const { jsPDF } = window.jspdf, logo = await logoDataUrl()
+    const alto = dibujarTicket(new jsPDF({ unit: 'mm', format: [80, 600] }), cobro, logo)
+    const doc = new jsPDF({ unit: 'mm', format: [80, Math.max(alto, 90)] })
+    dibujarTicket(doc, cobro, logo)
+    const nombre = `Recibo-${String(cobro.folio).padStart(5, '0')}.pdf`
+    const blob = doc.output('blob'), file = new File([blob], nombre, { type: 'application/pdf' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Recibo ' + String(cobro.folio).padStart(5, '0') }); return } catch (e) { if (e?.name === 'AbortError') return }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    toast('Recibo descargado. Adjúntalo en el WhatsApp del paciente.')
+  } catch (e) { $('kError').textContent = 'No se pudo generar el recibo: ' + e.message }
+}
+$('bCobTicket').onclick = ticketCobro
 
 // ---------- Sesión ----------
 async function entrar() {
@@ -1774,6 +2204,7 @@ async function entrar() {
   $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   rolActual = rol
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
+  $('navCobros').classList.toggle('oculto', rol === 'asistente_virtual')
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   await revisarPaseDeLista(); fecha = fechaInicial()
   pintar(); cargarPacientes(); cargarCatalogos()
