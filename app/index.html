@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.2', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.3', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -735,7 +735,7 @@ const calPend = new Map()   // citas de Calendar mostradas ahora, por si se marc
 const SUGERIR_TRAT = [[/limpieza|profilax/i, 'Limpieza dental'], [/resina|curaci|caries/i, 'Resina'], [/extrac|muela del juicio/i, 'Extracción'],
   [/endodon|nervio/i, 'Endodoncia'], [/blanque/i, 'Blanqueamiento'], [/colocaci[oó]n.*bracket|bracket.*colocaci/i, 'Colocación de brackets'],
   [/bracket|orto/i, 'Revisión de brackets'], [/pr[oó]tesis|corona|puente/i, 'Prótesis'], [/urgen/i, 'Urgencia'], [/valora|consulta|revisi[oó]n/i, 'Valoración']]
-const sugerirTrat = (t) => (SUGERIR_TRAT.find(([re]) => re.test(t || '')) || [])[1] || ''
+const sugerirTrat = (t) => [...new Set(SUGERIR_TRAT.filter(([re]) => re.test(t || '')).map(([, n]) => n))]
 function tarjetaCal(c) {
   calPend.set(c.id, c)
   const paso = new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)
@@ -746,15 +746,13 @@ function tarjetaCal(c) {
     <div><div class="pac">${esc(c.paciente)}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
     ${paso ? `<div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">WhatsApp del paciente${!tel ? ' · falta: captúralo si lo tienes' : porValidar ? ' · por validar: confírmalo' : ''}</label>
-      <div style="display:flex;gap:6px"><select data-calpais="${esc(c.id)}" style="padding:9px 6px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
+      <div style="display:flex;gap:6px"><select data-calpais="${esc(c.id)}" style="width:112px;flex:none;padding:9px 6px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
         <option value="+52" ${tel?.pais !== '+1' ? 'selected' : ''}>🇲🇽 +52</option><option value="+1" ${tel?.pais === '+1' ? 'selected' : ''}>🇺🇸 +1</option></select>
         <input data-caltel="${esc(c.id)}" type="tel" inputmode="tel" placeholder="10 dígitos" value="${esc(tel ? tel.num : '')}"
           style="flex:1;min-width:0;padding:9px 10px;border:1.5px solid ${!tel || porValidar ? '#E06808' : '#B7C6CA'};border-radius:8px;font:inherit"></div></div>
-    <div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">Tratamiento${sug ? ' (sugerido por el título: confírmalo)' : ''}</label>
-      <select data-caltrat="${esc(c.id)}" style="width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
-        <option value="">Elige el tratamiento…</option>
-        ${TRATAMIENTOS.map((t) => `<option value="${esc(t)}" ${t === sug ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-        <option value="__otro">Otro / no se sabe</option></select></div>
+    <div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:4px">Tratamiento${sug.length ? ' (marcado según el título: confírmalo)' : ''}</label>
+      <div class="trat-checks" data-caltrat="${esc(c.id)}">${TRATAMIENTOS.map((t) => `<label><input type="checkbox" value="${esc(t)}" ${sug.includes(t) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')}</div>
+      <input data-caltrato="${esc(c.id)}" maxlength="80" placeholder="Otro tratamiento (opcional)" style="margin-top:6px;width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit"></div>
     <div class="acciones" style="grid-column:1/-1">
       <button class="btn ok" data-calacc="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-calacc="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button>
@@ -915,6 +913,17 @@ async function ocupadoCalendar(desde, hasta = desde) {
 }
 /** Eventos de Calendar como "citas" de solo lectura para pintar en la agenda.
  *  Se omiten los que ya son citas de la app (mismo evento de Calendar) para no verlos dobles. */
+/** Teléfono dentro de un texto (cualquier agrupación de 10 dígitos, con o sin +52 / +1). '' si no hay. */
+function telDeTexto(t) {
+  const limpio = String(t || '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ')   // fuera fechas y horas
+  for (const run of limpio.match(/\+?\d[\d\s().-]{8,}\d/g) || []) {
+    const d = run.replace(/\D/g, '')
+    if (d.length === 10) return '+52' + d
+    if (d.length === 12 && d.startsWith('52')) return '+' + d
+    if (d.length === 11 && run.startsWith('+1')) return '+' + d
+  }
+  return ''
+}
 const yaEsCita = (b, ids) => ids.some((id) => id === b.uid + '#' + b.inicio || b.uid.startsWith(id))
 const esRecordatorio = (titulo) => /^\s*recordatorio\b/i.test(titulo || '')   // avisos internos de Calendar: no son citas
 function citasDeCalendar(bloques, citasApp) {
@@ -929,7 +938,7 @@ function citasDeCalendar(bloques, citasApp) {
     return tels.size === 1 ? [...tels][0] : ''
   }
   return (bloques || []).filter((b) => !yaEsCita(b, propios)).map((b, i) => ({
-    id: 'cal' + i, es_cal: true, uid: b.uid, fin: b.fin, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeCatalogo(b.titulo),
+    id: 'cal' + i, es_cal: true, uid: b.uid, fin: b.fin, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeTexto(b.titulo) || telDeCatalogo(b.titulo),
     inicio: b.inicio, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar',
   })).sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
 }
@@ -1126,12 +1135,14 @@ async function marcarCitaDeCalendar(id, estado) {
     if (!x) { toast('El teléfono debe tener 10 dígitos (México +52 o Estados Unidos +1)'); document.querySelector(`[data-caltel="${id}"]`)?.focus(); return }
     wa = x.pais + x.num
   }
-  const trat = document.querySelector(`[data-caltrat="${id}"]`)?.value || ''
-  if (estado !== 'cancelada' && !trat) { toast('Primero elige el tratamiento'); document.querySelector(`[data-caltrat="${id}"]`)?.focus(); return }
+  const cuadros = [...document.querySelectorAll(`[data-caltrat="${id}"] input:checked`)].map((x) => x.value)
+  const otroT = (document.querySelector(`[data-caltrato="${id}"]`)?.value || '').trim()
+  const trat = cuadros.concat(otroT ? [otroT] : []).join(', ').slice(0, 120)
+  if (estado !== 'cancelada' && !trat) { toast('Marca el tratamiento (o escribe otro)'); document.querySelector(`[data-caltrat="${id}"]`)?.scrollIntoView({ block: 'center' }); return }
   if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
   const { error } = await sb.from('citas').insert({
-    paciente: c.paciente, whatsapp: wa, tratamiento: !trat || trat === '__otro' ? null : trat, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
+    paciente: c.paciente, whatsapp: wa, tratamiento: trat || null, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
     estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
     notas: 'Tomada de Google Calendar al marcar asistencia',
   })
