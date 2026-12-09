@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.3', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.4', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -769,6 +769,7 @@ function tarjeta(c, conAcciones = false) {
     ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
       <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
+    ${!ACTIVAS.includes(c.estado) && rolActual !== 'asistente_virtual' ? `<div class="acciones"><button class="btn" data-id="${esc(c.id)}" type="button">✏️ Corregir</button></div>` : ''}
     ${conAcciones && ACTIVAS.includes(c.estado) ? `<div class="acciones">
       ${c.estado !== 'confirmada' ? `<button class="btn ok" data-accion="confirmada" data-id="${esc(c.id)}" type="button">✓ Confirmó</button>` : ''}
       <button class="btn peligro" data-accion="cancelada" data-id="${esc(c.id)}" type="button">Canceló</button></div>` : ''}
@@ -795,7 +796,7 @@ async function pintar() {
       citasCache = cc
       if (!catalogo.length) await cargarPacientes()
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
-      const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada')
+      const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada' || c.origen === 'calendar')   // las canceladas que venían de Calendar se quedan a la vista, marcadas
       const lado = true                                           // mañana y tarde lado a lado: el día cabe en una pantalla
       const turnosN = (HORARIO[diaSemana(fecha)] || []).length
       const ppm = ppmQueCabe(minutosTurnos(fecha, lado), 70 + (lado ? 22 : (turnosN - 1) * 30))
@@ -1089,7 +1090,7 @@ $('fCita').addEventListener('submit', async (e) => {
     }
     cerrar(); toast(editando ? 'Cita actualizada' : (datos.whatsapp ? 'Cita agendada. ALEX le mandará la confirmación al paciente.' : 'Cita agendada sin WhatsApp: confirma por llamada.'))
     if (!editando) { fecha = ymd; if (vista === 'pendientes') vista = 'dia' }
-    await pintar(); cargarPacientes()
+    await revisarPaseDeLista(); await pintar(); cargarPacientes()
   } catch (err) {
     $('cError').textContent = 'No se pudo guardar: ' + err.message
   } finally { $('bGuardar').disabled = false }
