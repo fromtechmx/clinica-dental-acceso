@@ -620,7 +620,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.28.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.28.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2594,13 +2594,17 @@ async function pintarCobros() {
       return `<div class="cita ${saldo > 0.004 ? 'agendada' : 'asistio'}" data-cob="${esc(k.id)}">
         <div><div class="hora">#${esc(String(k.folio).padStart(5, '0'))}</div><div class="dur">desde ${esc(fechaMedia(ymdDe(k.creado_en)))}</div></div>
         <div><div class="pac">${esc(k.paciente)}</div>
-          <div class="det">Total ${esc(pesos(tot))} · pagado ${esc(pesos(pag))} (${pc}%) · ${ps.length} abono${ps.length === 1 ? '' : 's'}${ult ? ` · último ${esc(fechaMedia(ymdDe(ult)))}${dias ? ` (hace ${dias} día${dias === 1 ? '' : 's'})` : ' (hoy)'}` : ''}${Number(k.minimo_visita) ? ` · mínimo ${esc(pesos(Number(k.minimo_visita)))} por cita` : ''}</div>
+          <div class="det">Total ${esc(pesos(tot))} · pagado ${esc(pesos(pag))} (${pc}%) · ${ps.length} abono${ps.length === 1 ? '' : 's'}${ult ? ` · último ${esc(fechaMedia(ymdDe(ult)))}${dias ? ` (hace ${dias} día${dias === 1 ? '' : 's'})` : ' (hoy)'}` : ''}${Number(k.minimo_visita) ? ` · mínimo ${esc(pesos(Number(k.minimo_visita)))} por cita${saldo > 0.004 ? ` (≈ ${Math.ceil(saldo / Number(k.minimo_visita))} visitas al mínimo)` : ''}` : ''}</div>
           <div style="background:#EEF2F3;height:8px;border-radius:4px;margin-top:6px;overflow:hidden"><div style="width:${pc}%;background:var(--cian);height:100%"></div></div></div>
         <div class="der"><b>${saldo > 0.004 ? 'Saldo ' + esc(pesos(saldo)) : 'Liquidada ✓'}</b>${sinAbono ? `<span class="eti t-alerta">${dias === null ? 'Sin abonos' : 'Sin abono hace ' + dias + ' días'}</span>` : ''}</div></div>`
     }
     const ctaActivas = cuentas.filter((k) => Number(k.saldo) > 0.004), ctaLiq = cuentas.filter((k) => Number(k.saldo) <= 0.004)
     const saldoCtas = r2(ctaActivas.reduce((s, k) => s + Number(k.saldo), 0))
-    const bloqueCtas = `<div class="seccion">Cuentas de brackets (${ctaActivas.length}) · saldo ${esc(pesos(saldoCtas))}</div>
+    const visitasMin = ctaActivas.reduce((sum, k) => sum + (Number(k.minimo_visita) > 0 ? Math.ceil(Number(k.saldo) / Number(k.minimo_visita)) : 0), 0)
+    const pagadoCtas = r2(ctaActivas.reduce((sum, k) => sum + Number(k.pagado), 0)), totalCtas = r2(ctaActivas.reduce((sum, k) => sum + Number(k.total), 0))
+    const kpiBrackets = `<div class="kpis" style="margin-bottom:8px"><div class="kpi ${saldoCtas > 0 ? 'alerta' : ''}"><div class="v">${esc(pesos(saldoCtas))}</div><div class="t">Pendiente de cobrar en brackets</div>
+      <div class="s">${ctaActivas.length} cuenta${ctaActivas.length === 1 ? '' : 's'} abierta${ctaActivas.length === 1 ? '' : 's'} · cobrado ${esc(pesos(pagadoCtas))} de ${esc(pesos(totalCtas))}${visitasMin ? ` · al mínimo por cita faltarían unas ${visitasMin} visitas (suma de todas las cuentas)` : ''}</div></div></div>`
+    const bloqueCtas = kpiBrackets + `<div class="seccion">Cuentas de brackets (${ctaActivas.length}) · saldo ${esc(pesos(saldoCtas))}</div>
       <div style="margin:0 0 8px"><button class="btn prim" type="button" data-nuevacuenta="1">＋ Abrir cuenta de brackets</button></div>` +
       (ctaActivas.length ? `<div class="lista">${ctaActivas.map(cuentaTarj).join('')}</div>` : '<div class="vacio">No hay cuentas abiertas.</div>') +
       (ctaLiq.length ? `<details style="margin:6px 0"><summary class="det">Liquidadas (${ctaLiq.length})</summary><div class="lista">${ctaLiq.map(cuentaTarj).join('')}</div></details>` : '')
