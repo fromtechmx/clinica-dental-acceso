@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.1', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.2', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -740,11 +740,17 @@ function tarjetaCal(c) {
   calPend.set(c.id, c)
   const paso = new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)
   const sug = sugerirTrat(c.paciente)
+  const tel = separarTel(c.whatsapp), porValidar = /por validar|seg[uú]n foto|tel[eé]fono anotado/i.test(c.paciente)
   return `<div class="cita" style="border-left-color:${categoria(c.tratamiento).c}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
     <div><div class="pac">${esc(c.paciente)}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
-    ${paso ? `<div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">Tratamiento${sug ? ' (sugerido por el título: confírmalo)' : ''}</label>
+    ${paso ? `<div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">WhatsApp del paciente${!tel ? ' · falta: captúralo si lo tienes' : porValidar ? ' · por validar: confírmalo' : ''}</label>
+      <div style="display:flex;gap:6px"><select data-calpais="${esc(c.id)}" style="padding:9px 6px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
+        <option value="+52" ${tel?.pais !== '+1' ? 'selected' : ''}>🇲🇽 +52</option><option value="+1" ${tel?.pais === '+1' ? 'selected' : ''}>🇺🇸 +1</option></select>
+        <input data-caltel="${esc(c.id)}" type="tel" inputmode="tel" placeholder="10 dígitos" value="${esc(tel ? tel.num : '')}"
+          style="flex:1;min-width:0;padding:9px 10px;border:1.5px solid ${!tel || porValidar ? '#E06808' : '#B7C6CA'};border-radius:8px;font:inherit"></div></div>
+    <div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">Tratamiento${sug ? ' (sugerido por el título: confírmalo)' : ''}</label>
       <select data-caltrat="${esc(c.id)}" style="width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
         <option value="">Elige el tratamiento…</option>
         ${TRATAMIENTOS.map((t) => `<option value="${esc(t)}" ${t === sug ? 'selected' : ''}>${esc(t)}</option>`).join('')}
@@ -1112,12 +1118,20 @@ async function revisarPaseDeLista() {
 async function marcarCitaDeCalendar(id, estado) {
   const c = calPend.get(id)
   if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  const telTxt = (document.querySelector(`[data-caltel="${id}"]`)?.value || '').trim()
+  let wa = null
+  if (telTxt) {
+    const pais = document.querySelector(`[data-calpais="${id}"]`)?.value || '+52', d = telTxt.replace(/\D/g, '')
+    const x = separarTel(telTxt.startsWith('+') ? telTxt : pais === '+1' ? '+1' + d : d)
+    if (!x) { toast('El teléfono debe tener 10 dígitos (México +52 o Estados Unidos +1)'); document.querySelector(`[data-caltel="${id}"]`)?.focus(); return }
+    wa = x.pais + x.num
+  }
   const trat = document.querySelector(`[data-caltrat="${id}"]`)?.value || ''
   if (estado !== 'cancelada' && !trat) { toast('Primero elige el tratamiento'); document.querySelector(`[data-caltrat="${id}"]`)?.focus(); return }
   if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
   const { error } = await sb.from('citas').insert({
-    paciente: c.paciente, whatsapp: c.whatsapp || null, tratamiento: !trat || trat === '__otro' ? null : trat, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
+    paciente: c.paciente, whatsapp: wa, tratamiento: !trat || trat === '__otro' ? null : trat, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
     estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
     notas: 'Tomada de Google Calendar al marcar asistencia',
   })
