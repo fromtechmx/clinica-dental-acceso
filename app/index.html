@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.6', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.7', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -749,16 +749,15 @@ function tarjetaCal(c) {
       <div style="display:flex;gap:6px"><select data-calpais="${esc(c.id)}" style="width:112px;flex:none;padding:9px 6px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
         <option value="+52" ${tel?.pais !== '+1' ? 'selected' : ''}>🇲🇽 +52</option><option value="+1" ${tel?.pais === '+1' ? 'selected' : ''}>🇺🇸 +1</option></select>
         <input data-caltel="${esc(c.id)}" type="tel" inputmode="tel" placeholder="10 dígitos" value="${esc(tel ? tel.num : '')}"
-          style="flex:1;min-width:0;padding:9px 10px;border:1.5px solid ${!tel || porValidar ? '#E06808' : '#B7C6CA'};border-radius:8px;font:inherit"></div>
-      <div class="acciones" style="margin-top:8px"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">💾 Guardar teléfono y tratamiento</button>
-        <span class="det" style="font-size:12px">Guarda el teléfono y lo marcado abajo; después marca si asistió.</span></div></div>
+          style="flex:1;min-width:0;padding:9px 10px;border:1.5px solid ${!tel || porValidar ? '#E06808' : '#B7C6CA'};border-radius:8px;font:inherit"></div></div>
     <div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:4px">Tratamiento${sug.length ? ' (marcado según el título: confírmalo)' : ''}</label>
       <div class="trat-checks" data-caltrat="${esc(c.id)}">${TRATAMIENTOS.map((t) => `<label><input type="checkbox" value="${esc(t)}" ${sug.includes(t) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')}</div>
       <input data-caltrato="${esc(c.id)}" maxlength="80" placeholder="Otro tratamiento (opcional)" style="margin-top:6px;width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit"></div>
     <div class="acciones" style="grid-column:1/-1">
       <button class="btn ok" data-calacc="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-calacc="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button>
-      <button class="btn" data-calacc="cancelada" data-id="${esc(c.id)}" type="button">Cancelada</button></div>` : ''}</div>`
+      <button class="btn" data-calacc="cancelada" data-id="${esc(c.id)}" type="button">Cancelada</button></div>
+    <div class="acciones" style="grid-column:1/-1"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">Guardar</button></div>` : ''}</div>`
 }
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
