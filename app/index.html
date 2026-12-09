@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.18.1', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.18.2', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -703,7 +703,7 @@ function horarioDia(ymd, citas, ppm, lado = false, desde = 0) {
     if (a % 60) marcas.unshift(a)
     const angosto = window.innerWidth <= 760
     const etiHora = (m) => (angosto ? hora12(m).replace(':00', '').replace(' a.m.', '').replace(' p.m.', '') : hora12(m).replace(':00', ''))
-    const nombreTurno = angosto ? (a < 12 * 60 ? 'Mañana' : 'Tarde') : `${a < 12 * 60 ? 'Mañana' : 'Tarde'} · ${hora12(a)} a ${hora12(b)}`
+    const nombreTurno = angosto ? (a < 12 * 60 ? 'Citas de la Mañana' : 'Citas de la Tarde') : `${a < 12 * 60 ? 'Citas de la Mañana' : 'Citas de la Tarde'} · ${hora12(a)} a ${hora12(b)}`
     if (lado) return `<div><div class="nombre-turno">${nombreTurno}</div><div class="turno">
       <div class="reglas" style="height:${alto}px">${marcas.map((m) => `<span style="top:${(m - a) * ppm}px">${etiHora(m)}</span>`).join('')}</div>
       <div class="pista" style="height:${alto}px">${marcas.map((m) => `<div class="linea" style="top:${(m - a) * ppm}px"></div>`).join('')}${bloquesLibres.join('')}${bloquesCitas}</div>
