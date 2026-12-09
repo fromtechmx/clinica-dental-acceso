@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.1', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -731,14 +731,25 @@ const minutosTurnos = (ymd, lado) => {
 const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => c.es_cal ? `${esc(horaDe(c.inicio))} ${esc(c.paciente)}` : `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
 
 const calPend = new Map()   // citas de Calendar mostradas ahora, por si se marcan
+// Tratamiento sugerido a partir del título de Calendar (solo si el título lo dice; si no, queda por elegir)
+const SUGERIR_TRAT = [[/limpieza|profilax/i, 'Limpieza dental'], [/resina|curaci|caries/i, 'Resina'], [/extrac|muela del juicio/i, 'Extracción'],
+  [/endodon|nervio/i, 'Endodoncia'], [/blanque/i, 'Blanqueamiento'], [/colocaci[oó]n.*bracket|bracket.*colocaci/i, 'Colocación de brackets'],
+  [/bracket|orto/i, 'Revisión de brackets'], [/pr[oó]tesis|corona|puente/i, 'Prótesis'], [/urgen/i, 'Urgencia'], [/valora|consulta|revisi[oó]n/i, 'Valoración']]
+const sugerirTrat = (t) => (SUGERIR_TRAT.find(([re]) => re.test(t || '')) || [])[1] || ''
 function tarjetaCal(c) {
   calPend.set(c.id, c)
   const paso = new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)
+  const sug = sugerirTrat(c.paciente)
   return `<div class="cita" style="border-left-color:${categoria(c.tratamiento).c}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
     <div><div class="pac">${esc(c.paciente)}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
-    ${paso ? `<div class="acciones" style="grid-column:1/-1">
+    ${paso ? `<div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">Tratamiento${sug ? ' (sugerido por el título: confírmalo)' : ''}</label>
+      <select data-caltrat="${esc(c.id)}" style="width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
+        <option value="">Elige el tratamiento…</option>
+        ${TRATAMIENTOS.map((t) => `<option value="${esc(t)}" ${t === sug ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+        <option value="__otro">Otro / no se sabe</option></select></div>
+    <div class="acciones" style="grid-column:1/-1">
       <button class="btn ok" data-calacc="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-calacc="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button>
       <button class="btn" data-calacc="cancelada" data-id="${esc(c.id)}" type="button">Cancelada</button></div>` : ''}</div>`
@@ -1101,10 +1112,12 @@ async function revisarPaseDeLista() {
 async function marcarCitaDeCalendar(id, estado) {
   const c = calPend.get(id)
   if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  const trat = document.querySelector(`[data-caltrat="${id}"]`)?.value || ''
+  if (estado !== 'cancelada' && !trat) { toast('Primero elige el tratamiento'); document.querySelector(`[data-caltrat="${id}"]`)?.focus(); return }
   if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
   const { error } = await sb.from('citas').insert({
-    paciente: c.paciente, whatsapp: c.whatsapp || null, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
+    paciente: c.paciente, whatsapp: c.whatsapp || null, tratamiento: !trat || trat === '__otro' ? null : trat, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
     estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
     notas: 'Tomada de Google Calendar al marcar asistencia',
   })
