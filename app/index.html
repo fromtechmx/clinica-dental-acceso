@@ -374,6 +374,7 @@
       <button class="btn" id="bHoy" type="button">Hoy</button>
       <button class="btn" id="bSig" type="button" aria-label="Siguiente">▶</button>
       <div class="fecha" id="tFecha"></div>
+      <button class="btn oculto" id="bBloq" type="button">🔒 Bloquear</button>
       <label class="chk"><input type="checkbox" id="cCanceladas" style="width:auto"> Ver canceladas</label>
     </div>
     <div class="nav oculto" id="navCerrados">
@@ -495,6 +496,29 @@
   </form>
 </div>
 
+<!-- Bloqueos de agenda -->
+<div class="velo oculto" id="veloB">
+  <form class="hoja" id="fBloq">
+    <h2>Bloquear fechas u horas</h2>
+    <div class="det" style="font-size:12px;color:var(--gris);margin-bottom:8px">Vacaciones, días no laborables o tiempo personal del doctor. Solo se guarda en esta app: no se escribe nada en el Calendar. Lo bloqueado no cuenta como horario de atención ni en la tasa de ocupación.</div>
+    <div class="campos">
+      <div class="todo"><label for="bTipo">Tipo</label><select id="bTipo"><option value="vacaciones">Vacaciones</option><option value="personal">Uso personal</option><option value="festivo">Día no laborable</option><option value="otro">Otro</option></select></div>
+      <div><label for="bDesde">Desde</label><input id="bDesde" type="date" required></div>
+      <div><label for="bHasta">Hasta (inclusive)</label><input id="bHasta" type="date" required></div>
+      <div class="todo fila-chk"><input type="checkbox" id="bTodo" checked><label for="bTodo" style="margin:0">Todo el día</label></div>
+      <div class="bHoras oculto"><label for="bHoraD">De las</label><input id="bHoraD" type="time" value="09:00"></div>
+      <div class="bHoras oculto"><label for="bHoraH">A las</label><input id="bHoraH" type="time" value="14:00"></div>
+      <div class="todo"><label for="bMotivo">Motivo (opcional)</label><input id="bMotivo" maxlength="120" placeholder="Ej. Vacaciones de diciembre"></div>
+    </div>
+    <div class="error" id="bError"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit">Guardar bloqueo</button>
+    </div>
+    <div id="bLista" style="margin-top:12px"></div>
+  </form>
+</div>
+
 <!-- Cobro -->
 <div class="velo oculto" id="veloC">
   <form class="hoja" id="fCob">
@@ -572,7 +596,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.25.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.26.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -603,7 +627,25 @@ function ponerTratamientos(valor) {
 const leerTratamientos = () => [...$('cTratChecks').querySelectorAll('input:checked')].map((c) => c.value)
   .concat($('cTratOtro').value.trim() ? [$('cTratOtro').value.trim()] : []).join(', ').slice(0, 120) || null
 const aMin = (hhmm) => { const [a, b] = hhmm.split(':').map(Number); return a * 60 + b }
-const dentroDeHorario = (ymd, hhmm, dur) => (HORARIO[diaSemana(ymd)] || []).some(([a, b]) => aMin(hhmm) >= aMin(a) && aMin(hhmm) + dur <= aMin(b))
+const dentroDeHorario = (ymd, hhmm, dur) => turnosDe(ymd).some(([a, b]) => aMin(hhmm) >= aMin(a) && aMin(hhmm) + dur <= aMin(b))
+// Bloqueos de agenda (vacaciones, festivos, uso personal): viven en la app, nunca en el Calendar del doctor. Restan horario de atención.
+let BLOQUEOS = []
+const TIPOS_BLOQ = { vacaciones: 'Vacaciones', personal: 'Uso personal', festivo: 'No laborable', otro: 'Bloqueo' }
+const bloqueosDe = (ymd) => BLOQUEOS.filter((b) => b.desde <= ymd && ymd <= b.hasta)
+const etiquetaBloqueo = (b) => `${TIPOS_BLOQ[b.tipo] || 'Bloqueo'}${b.motivo ? ' (' + b.motivo + ')' : ''}${b.hora_desde ? ` ${b.hora_desde.slice(0, 5)}–${b.hora_hasta.slice(0, 5)}` : ''}`
+function turnosDe(ymd) {   // horario del día menos lo bloqueado, como ['HH:MM','HH:MM']
+  let t = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [aMin(a), aMin(b)])
+  for (const b of bloqueosDe(ymd)) {
+    const x = b.hora_desde ? aMin(b.hora_desde.slice(0, 5)) : 0, y = b.hora_desde ? aMin(b.hora_hasta.slice(0, 5)) : 24 * 60
+    t = t.flatMap(([a, z]) => (y <= a || x >= z) ? [[a, z]] : [...(x > a ? [[a, x]] : []), ...(y < z ? [[y, z]] : [])])
+  }
+  return t.map(([a, z]) => [deMin(a), deMin(z)])
+}
+const bloqueoQueChoca = (ymd, hhmm, dur) => bloqueosDe(ymd).find((b) => !b.hora_desde || (aMin(hhmm) < aMin(b.hora_hasta.slice(0, 5)) && aMin(hhmm) + dur > aMin(b.hora_desde.slice(0, 5))))
+const avisoBloqueo = (ymd) => { const l = bloqueosDe(ymd); return l.length ? `<div class="nota" style="margin:6px 0">🔒 Bloqueado: ${l.map((b) => esc(etiquetaBloqueo(b))).join('; ')}. No cuenta como horario de atención.</div>` : '' }
+async function cargarBloqueos() {
+  try { const r = await traerTodo(() => sb.from('bloqueos_agenda').select('*').eq('anulado', false).order('desde').order('id')); if (!r.error) BLOQUEOS = r.data || [] } catch {}
+}
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
@@ -722,12 +764,12 @@ function leyenda() {
 function horarioDia(ymd, citas, ppm, lado = false, desde = 0) {
   // desde: minuto del día a partir del cual se muestra (para ocultar lo que ya pasó). Se redondea a 15 min.
   const corte = Math.floor(desde / 15) * 15
-  const turnos = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => [Math.max(aMin(a), corte), aMin(b)]).filter(([a, b]) => b - a >= 30)
+  const turnos = turnosDe(ymd).map(([a, b]) => [Math.max(aMin(a), corte), aMin(b)]).filter(([a, b]) => b - a >= 30)
   const ocupan = citas.filter((c) => c.estado !== 'cancelada')
   const ahora = ymd === hoyClinica() ? minDelDia(new Date().toISOString()) : ymd < hoyClinica() ? 24 * 60 : -1
   const fuera = ocupan.filter((c) => { const m = minDelDia(c.inicio); return !turnos.some(([a, b]) => m >= a && m < b) })
   let libres = 0
-  if (!turnos.length) return { html: `<div class="vacio">${corte ? 'Ya terminó el horario de hoy.' : 'Cerrado.'}${ocupan.length && !corte ? ' Hay citas agendadas este día:' : ''}</div>`, libres: 0, fuera: corte ? [] : fuera }
+  if (!turnos.length) return { html: `<div class="vacio">${corte ? 'Ya terminó el horario de hoy.' : (bloqueosDe(ymd).length ? 'Bloqueado: ' + bloqueosDe(ymd).map((b) => esc(etiquetaBloqueo(b))).join('; ') + '.' : 'Cerrado.')}${ocupan.length && !corte ? ' Hay citas agendadas este día:' : ''}</div>`, libres: 0, fuera: corte ? [] : fuera }
   const html = turnos.map(([a, b], i) => {
     const alto = (b - a) * ppm
     const mias = ocupan.filter((c) => { const m = minDelDia(c.inicio); return m < b && m + c.duracion_min > a })
@@ -789,7 +831,7 @@ function ppmQueCabe(minutos, extra = 0) {
   return Math.max(0.7, Math.min(1.6, disponible / Math.max(minutos, 60)))
 }
 const minutosTurnos = (ymd, lado) => {
-  const t = (HORARIO[diaSemana(ymd)] || []).map(([a, b]) => aMin(b) - aMin(a))
+  const t = turnosDe(ymd).map(([a, b]) => aMin(b) - aMin(a))
   return t.length ? (lado ? Math.max(...t) : t.reduce((s, x) => s + x, 0)) : 60
 }
 
@@ -869,7 +911,7 @@ async function pintar() {
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada' || c.origen === 'calendar')   // las canceladas que venían de Calendar se quedan a la vista, marcadas
       const lado = true                                           // mañana y tarde lado a lado: el día cabe en una pantalla
-      const turnosN = (HORARIO[diaSemana(fecha)] || []).length
+      const turnosN = turnosDe(fecha).length
       const ppm = ppmQueCabe(minutosTurnos(fecha, lado), 70 + (lado ? 22 : (turnosN - 1) * 30))
       const hd = horarioDia(fecha, [...citasCache, ...delCal], ppm, lado)
       if (pendientesPase.porDia?.[fecha]) vis.sort((x, y) => (ACTIVAS.includes(y.estado) - ACTIVAS.includes(x.estado)) || (x.inicio < y.inicio ? -1 : 1))   // primero las que falta marcar
@@ -878,7 +920,7 @@ async function pintar() {
       const detalle = `<div class="seccion">Detalle de las citas (${todas.length})</div>${previoDelDia(todas)}
         ${todas.length ? `<div class="lista">${todas.map((c) => (c.es_cal ? tarjetaCal(c) : tarjeta(c))).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
       const horario = `${avisoCal(bk)}${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
-        ${avisoFuera(hd.fuera)}${hd.html}`
+        ${avisoBloqueo(fecha)}${avisoFuera(hd.fuera)}${hd.html}`
       // En un día de pase de lista primero van las citas por marcar; si no, primero el horario
       cont.innerHTML = avisoPase() + (pendientesPase.porDia?.[fecha] ? detalle + horario : horario + detalle)
     } else if (vista === 'semana') {
@@ -1038,13 +1080,13 @@ async function llenarHoras() {
     if (e > s) ocup.push([s, e])
   })
   const ahora = ymd === hoyClinica() ? aMin(hhmmDe(new Date().toISOString())) : -1
-  const turnos = ymd ? (HORARIO[diaSemana(ymd)] || []) : []
+  const turnos = ymd ? turnosDe(ymd) : []
   const grupos = turnos.map(([a, b], i) => {
     const ini = aMin(a), fin = aMin(b), cand = new Set()
     for (let m = ini; m + dur <= fin; m += 15) cand.add(m)
     ocup.forEach(([, e]) => { if (e > ini && e + dur <= fin) cand.add(e) }) // justo al terminar otra cita
     const libres = [...cand].sort((x, y) => x - y).filter((m) => m >= ahora && !ocup.some(([s, e]) => s < m + dur && m < e))
-    return { nombre: turnos.length > 1 ? (i === 0 ? 'Mañana' : 'Tarde') : 'Horario', libres }
+    return { nombre: turnos.length > 1 ? (ini < 12 * 60 ? 'Mañana' : 'Tarde') : 'Horario', libres }
   })
   const total = grupos.reduce((s, g) => s + g.libres.length, 0)
   const txt = (m) => horaDe(isoDe(ymd, aHHMM(m)))
@@ -1130,7 +1172,7 @@ $('fCita').addEventListener('submit', async (e) => {
   const choques = ACTIVAS.includes(estadoNuevo) ? await empalmes(ymd, hhmm, dur, editando?.id) : []
   const avisos = []
   if (choques.length) avisos.push('Se empalma con: ' + choques.map((c) => `<b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}`).join(', ') + '.')
-  if (ACTIVAS.includes(estadoNuevo) && !dentroDeHorario(ymd, hhmm, dur)) avisos.push('Queda fuera del horario del consultorio (L–V 9:00–2:00 y 4:30–8:00; sábado 9:00–2:00).')
+  if (ACTIVAS.includes(estadoNuevo) && !dentroDeHorario(ymd, hhmm, dur)) { const bq = bloqueoQueChoca(ymd, hhmm, dur); avisos.push(bq ? `Cae en un horario bloqueado: ${esc(etiquetaBloqueo(bq))}.` : 'Queda fuera del horario del consultorio (L–V 9:00–2:00 y 4:30–8:00; sábado 9:00–2:00).') }
   // Paciente nuevo: antes de guardar, revisar si ya existe alguien parecido (o con ese teléfono)
   const nombreCita = $('cPaciente').value.trim()
   let parecidos = []
@@ -1329,7 +1371,55 @@ $('bHoy').onclick = () => { fecha = hoyClinica(); pintar() }
 $('cCanceladas').onchange = pintar
 $('bNueva').onclick = () => (seccion === 'cobros' ? abrirCobroNuevo() : ['agenda', 'indicadores'].includes(seccion) ? abrir(null) : seccion === 'trabajos' ? abrirTrabajo(null) : seccion === 'pacientes' ? abrirPaciente() : abrirPedido(null))
 $('bCerrar').onclick = cerrar
-const cerrarTodo = () => { cerrar(); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
+// ---------- Bloqueos: ventana ----------
+const nesimoLunes = (y, m, n) => { const d = new Date(Date.UTC(y, m - 1, 1)), off = (8 - d.getUTCDay()) % 7; return `${y}-${String(m).padStart(2, '0')}-${String(1 + off + 7 * (n - 1)).padStart(2, '0')}` }
+const festivosLey = (y) => [[`${y}-01-01`, 'Año Nuevo'], [nesimoLunes(y, 2, 1), 'Día de la Constitución'], [nesimoLunes(y, 3, 3), 'Natalicio de Benito Juárez'], [`${y}-05-01`, 'Día del Trabajo'],
+  [`${y}-09-16`, 'Día de la Independencia'], [nesimoLunes(y, 11, 3), 'Día de la Revolución'], [`${y}-12-25`, 'Navidad']]
+function pintarListaBloqueos() {
+  const hoy = hoyClinica(), item = (b) => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid #eee;font-size:13px">
+    <span>${esc(b.desde === b.hasta ? fechaMedia(b.desde) : fechaMedia(b.desde) + ' → ' + fechaMedia(b.hasta))} · ${esc(etiquetaBloqueo(b))}</span>
+    <button type="button" class="btn" style="padding:4px 10px;font-size:12px" data-quitarbloq="${esc(b.id)}">Quitar</button></div>`
+  const prox = BLOQUEOS.filter((b) => b.hasta >= hoy), pas = BLOQUEOS.filter((b) => b.hasta < hoy).reverse()
+  $('bLista').innerHTML = `<div style="font-weight:600;margin-bottom:2px">Próximos y vigentes (${prox.length})</div>${prox.map(item).join('') || '<div class="det" style="color:var(--gris)">Ninguno.</div>'}
+    ${pas.length ? `<details style="margin-top:8px"><summary>Pasados (${pas.length})</summary>${pas.map(item).join('')}</details>` : ''}
+    <div style="margin-top:10px"><button type="button" class="btn" id="bFestivos">Agregar días de descanso obligatorio ${hoy.slice(0, 4)}</button>
+    <div class="det" style="font-size:12px;color:var(--gris);margin-top:4px">1 ene, 1.er lunes de feb, 3.er lunes de mar, 1 may, 16 sep, 3.er lunes de nov y 25 dic (Ley Federal del Trabajo, art. 74). Quita los que el consultorio sí trabaje.</div></div>`
+}
+async function refrescarTrasBloqueo() { await cargarBloqueos(); ocMes = null; pintarListaBloqueos(); pintar() }
+$('bBloq').onclick = () => { $('bError').textContent = ''; $('bDesde').value = $('bHasta').value = fecha; $('bMotivo').value = ''; $('bTodo').checked = true; document.querySelectorAll('.bHoras').forEach((e) => e.classList.add('oculto')); pintarListaBloqueos(); $('veloB').classList.remove('oculto') }
+$('bTodo').onchange = () => document.querySelectorAll('.bHoras').forEach((e) => e.classList.toggle('oculto', $('bTodo').checked))
+$('veloB').addEventListener('click', async (e) => {
+  if (e.target === $('veloB')) return cerrarTodo()
+  const q = e.target.closest('[data-quitarbloq]')
+  if (q) {
+    const { data: { user } } = await sb.auth.getUser()
+    const { error } = await sb.from('bloqueos_agenda').update({ anulado: true, anulado_por: user?.email || '', anulado_en: new Date().toISOString() }).eq('id', q.dataset.quitarbloq)
+    if (error) { $('bError').textContent = error.message; return }
+    toast('Bloqueo quitado'); await refrescarTrasBloqueo(); return
+  }
+  if (e.target.id === 'bFestivos') {
+    const { data: { user } } = await sb.auth.getUser(), y = Number(hoyClinica().slice(0, 4))
+    const nuevos = festivosLey(y).filter(([d]) => !BLOQUEOS.some((b) => b.tipo === 'festivo' && b.desde === d && !b.hora_desde))
+      .map(([d, m]) => ({ desde: d, hasta: d, tipo: 'festivo', motivo: m, creado_por: user?.email || '' }))
+    if (!nuevos.length) { toast('Ya estaban todos agregados'); return }
+    const { error } = await sb.from('bloqueos_agenda').insert(nuevos)
+    if (error) { $('bError').textContent = error.message; return }
+    toast(`Se agregaron ${nuevos.length} días no laborables`); await refrescarTrasBloqueo()
+  }
+})
+$('fBloq').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('bError').textContent = ''
+  const desde = $('bDesde').value, hasta = $('bHasta').value, todo = $('bTodo').checked, hd = $('bHoraD').value, hh = $('bHoraH').value
+  if (!desde || !hasta || hasta < desde) { $('bError').textContent = 'Revisa las fechas: "Hasta" no puede ser antes que "Desde".'; return }
+  if (!todo && (!hd || !hh || hh <= hd)) { $('bError').textContent = 'Revisa las horas: "A las" debe ser después de "De las".'; return }
+  const { data: { user } } = await sb.auth.getUser()
+  const { error } = await sb.from('bloqueos_agenda').insert({ desde, hasta, hora_desde: todo ? null : hd, hora_hasta: todo ? null : hh, tipo: $('bTipo').value, motivo: $('bMotivo').value.trim() || null, creado_por: user?.email || '' })
+  if (error) { $('bError').textContent = error.message; return }
+  const hay = (await cargar(desde, sumaDias(hasta, 1))).filter((c) => ACTIVAS.includes(c.estado)).length
+  toast(hay ? `Bloqueo guardado. Ojo: hay ${hay} cita${hay === 1 ? '' : 's'} agendada${hay === 1 ? '' : 's'} en ese periodo.` : 'Bloqueo guardado')
+  $('bMotivo').value = ''; await refrescarTrasBloqueo()
+})
+const cerrarTodo = () => { cerrar(); $('veloB').classList.add('oculto'); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
 ;['velo', 'veloT', 'veloP', 'veloPac'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
 document.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrarTodo))
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarTodo() })
@@ -1686,7 +1776,7 @@ async function accionPedido(id, acc) {
 // =====================================================================
 let periodo = 'semana'
 let rangoPers = null   // «Entre fechas»: { desde, hasta }, ambas incluidas
-const minutosHorario = (ymd) => (HORARIO[diaSemana(ymd)] || []).reduce((s, [a, b]) => s + aMin(b) - aMin(a), 0)
+const minutosHorario = (ymd) => turnosDe(ymd).reduce((s, [a, b]) => s + aMin(b) - aMin(a), 0)
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 
 function rangoPeriodo(p) {
@@ -1803,7 +1893,7 @@ function htmlOcupacionMensual(o) {
   return `<div class="panel"><h4>Tasa de ocupación por mes · este año</h4>${filas}
     <div class="det" style="margin-top:4px"><b>Acumulado del año</b> (meses completos): ${pct(tot.ag, tot.cap)}% · ${Math.round(tot.ag / 60)} h de ${Math.round(tot.cap / 60)} h</div>
     ${o.calOk ? '' : '<div class="nota" style="margin-top:8px">⚠ No se pudo leer Google Calendar: solo cuentan las citas capturadas en la app.</div>'}
-    <div class="det" style="font-size:12px;color:var(--gris);margin-top:8px">Tasa = horas de citas no canceladas (app${o.nCal ? ` + ${o.nCal} solo en Calendar` : ' + Calendar'}) ÷ horas de horario del mes completo (L–V 8.5 h, sábado 5 h; no descuenta días festivos ni vacaciones). Cuenta el tiempo de cada cita, no el número de citas: una cita larga ocupa más espacios.</div></div>`
+    <div class="det" style="font-size:12px;color:var(--gris);margin-top:8px">Tasa = horas de citas no canceladas (app${o.nCal ? ` + ${o.nCal} solo en Calendar` : ' + Calendar'}) ÷ horas de horario del mes completo (L–V 8.5 h, sábado 5 h, menos los días y horas bloqueados: vacaciones, no laborables y uso personal). Cuenta el tiempo de cada cita, no el número de citas: una cita larga ocupa más espacios.</div></div>`
 }
 async function llenarOcupacionMensual() {
   const caja = $('ocMesBox'); if (!caja) return
@@ -1901,7 +1991,7 @@ async function pintarIndicadores() {
       </div>
       ${reporteAsistencia(pasadas, r.nombre)}
       ${hist}
-      <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
+      <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h, sin contar los días y horas bloqueados. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
     llenarOcupacionMensual()
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
@@ -2609,6 +2699,8 @@ async function entrar() {
   $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   rolActual = rol; ingCal = null; ocMes = null
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
+  $('bBloq').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
+  await cargarBloqueos()
   $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   await revisarPaseDeLista(); fecha = fechaInicial()
