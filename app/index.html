@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.23.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.24.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1296,6 +1296,13 @@ $('contenido').addEventListener('click', (e) => {
   if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
   if (per) { periodo = per.dataset.periodo; pintar(); return }
+  const hc = e.target.closest('[data-histcal]')
+  if (hc) {
+    hc.disabled = true; hc.textContent = 'Cargando historial desde Calendar… (unos segundos)'
+    cargarHistorialCalendar().then((r) => { toast(`Historial cargado: ${r.total} eventos guardados (${r.nuevos} nuevos)`); return pintarIndicadores() })
+      .catch((err) => { toast(err.message || 'No se pudo cargar el historial'); pintarIndicadores() })
+    return
+  }
   const ic = e.target.closest('[data-ingcal]')
   if (ic) {
     ic.disabled = true; ic.textContent = 'Leyendo Calendar… (unos segundos)'
@@ -1780,6 +1787,8 @@ async function pintarIndicadores() {
 
     let dinero = ''
     if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
+    let hist = ''
+    if (rolActual !== 'asistente_virtual') { try { hist = await panelHistorialCitas() } catch (e) { hist = `<div class="nota" style="margin-top:10px">No se pudo calcular el historial de citas: ${esc(e.message)}</div>` } }
     cont.innerHTML = `
       <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado']]
         .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
@@ -1811,6 +1820,7 @@ async function pintarIndicadores() {
         <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">"No registrado" quiere decir que ya pasó la hora y ALEX no anotó el envío: revisar en WhatsApp si sí salió y, si no, mandarlo a mano. ${deApp.length} de ${citas.length} citas del periodo se capturaron en la app.</div>
       </div>
       ${reporteAsistencia(pasadas, r.nombre)}
+      ${hist}
       <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
@@ -1936,6 +1946,90 @@ function filaCobroCita(c) {
 }
 
 // --- Lista de cobros ---
+// Supabase entrega como máximo 1000 filas por consulta: lo que puede pasar de ahí se pide por páginas (sin esto, los totales saldrían incompletos).
+async function traerTodo(armar) {
+  const out = []
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await armar().range(i, i + 999)
+    if (error) throw error
+    out.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  return { data: out, error: null }
+}
+// ---------- Historial de citas (Calendar → base de datos) para estadísticas ----------
+// Se lee del Calendar del doctor solo título y teléfono (lo autorizado), se guarda aparte de las citas de la app y se puede recargar sin duplicar.
+// Calendar no dice si el paciente asistió: la asistencia solo existe en las citas marcadas en la app.
+const HISTORIAL_DESDE = '2026-05-01'
+const DIAS_SEM = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+async function cargarHistorialCalendar() {
+  const hoy = hoyClinica(), [y0, m0] = HISTORIAL_DESDE.split('-').map(Number), [y1, m1] = hoy.split('-').slice(0, 2).map(Number), meses = []
+  for (let y = y0, m = m0; y < y1 || (y === y1 && m <= m1); m === 12 ? (y++, m = 1) : m++) {
+    const c = `${y}-${String(m).padStart(2, '0')}`
+    meses.push({ desde: c + '-01', hasta: `${c}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}` })
+  }
+  const bloques = []
+  for (let i = 0; i < meses.length; i += 4) {   // de 4 en 4 para no saturar la función
+    const lote = await Promise.all(meses.slice(i, i + 4).map((x) => ocupadoCalendar(x.desde, x.hasta)))
+    if (lote.some((l) => l === null)) throw new Error('No se pudo leer Google Calendar. Inténtalo de nuevo en un momento.')
+    lote.forEach((l) => bloques.push(...l))
+  }
+  const { data: { user } } = await sb.auth.getUser(), ahora = Date.now(), visto = new Set(), filas = []
+  for (const b of bloques) {
+    const titulo = String(b.titulo || '').trim().slice(0, 200)
+    if (!titulo || esRecordatorio(titulo) || new Date(b.fin) - new Date(b.inicio) > 8 * 3600e3 || new Date(b.inicio).getTime() > ahora) continue   // avisos internos, eventos de todo el día y lo que aún no pasa no son historial
+    const k = b.uid + '|' + b.inicio
+    if (visto.has(k)) continue
+    visto.add(k)
+    filas.push({ uid: String(b.uid).slice(0, 300), inicio: b.inicio, fin: b.fin, titulo, telefono: b.telefono ? String(b.telefono).slice(0, 20) : null,
+      tratamiento: sugerirTrat(titulo).join(', ') || null, importado_por: user?.email || '' })
+  }
+  const contar = async () => { const r = await sb.from('historial_citas').select('id', { count: 'exact', head: true }); if (r.error) throw r.error; return r.count || 0 }
+  const antes = await contar()
+  for (let i = 0; i < filas.length; i += 200) {
+    const { error } = await sb.from('historial_citas').upsert(filas.slice(i, i + 200), { onConflict: 'uid,inicio', ignoreDuplicates: true })
+    if (error) throw error
+  }
+  const total = await contar()
+  return { leidos: filas.length, nuevos: total - antes, total }
+}
+async function panelHistorialCitas() {
+  const ini = inicioDiaUTC(HISTORIAL_DESDE), hoy = hoyClinica()
+  const [rh, rc] = await Promise.all([
+    traerTodo(() => sb.from('historial_citas').select('uid, inicio, titulo, telefono, tratamiento').gte('inicio', ini).order('inicio').order('id')),
+    traerTodo(() => sb.from('citas').select('id, inicio, estado, tratamiento, paciente, whatsapp, calendar_event_id').gte('inicio', ini).lt('inicio', new Date().toISOString()).order('inicio').order('id'))])
+  const boton = (txt) => `<button type="button" class="btn" data-histcal="1">${txt}</button>`
+  if (!rh.data.length) return `<div class="panel"><h4>Historial de citas · desde mayo 2026</h4>
+    <div class="det">Todavía no se ha cargado. Al tocar el botón se leen del Calendar del doctor los eventos de mayo 2026 a hoy (solo título y teléfono, nada más) y se guardan para sacar estadísticas. No se cambia nada en Calendar ni en la agenda, y se puede repetir sin duplicar. Tarda unos segundos.</div>
+    <div style="margin-top:8px">${boton('Cargar historial desde Calendar')}</div></div>`
+  const enApp = detectorEnApp(rc.data)
+  const U = [...rc.data.filter((c) => c.estado !== 'cancelada').map((c) => ({ inicio: c.inicio, trat: c.tratamiento, nombre: c.paciente, tel: c.whatsapp, app: true })),
+    ...rh.data.filter((b) => !enApp(b)).map((b) => ({ inicio: b.inicio, trat: b.tratamiento, nombre: b.titulo, tel: b.telefono, app: false }))]
+  if (!U.length) return ''
+  const nApp = U.filter((x) => x.app).length
+  const primera = U.reduce((m, x) => x.inicio < m ? x.inicio : m, U[0].inicio)
+  const cuenta = (clave) => { const o = {}; for (const x of U) { const k = clave(x); o[k] = (o[k] || 0) + 1 } return o }
+  const dowDe = (iso) => (new Date(ymdDe(iso) + 'T12:00:00Z').getUTCDay() + 6) % 7   // lunes = 0
+  const horaDeIso = (iso) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date(iso))) % 24
+  const mes = cuenta((x) => ymdDe(x.inicio).slice(0, 7)), dow = cuenta((x) => dowDe(x.inicio)), hora = cuenta((x) => horaDeIso(x.inicio)), tipo = cuenta((x) => categoria(x.trat).n)
+  const diasDe = Array(7).fill(0); for (let d = ymdDe(primera); d <= hoy; d = sumaDias(d, 1)) diasDe[(new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7]++
+  const pac = {}; for (const x of U) { const k = (x.tel || claveN(x.nombre).split(' ').slice(0, 2).join(' ')); if (k) pac[k] = (pac[k] || 0) + 1 }
+  const nPac = Object.keys(pac).length, nRec = Object.values(pac).filter((n) => n >= 2).length
+  const mx = (o) => Math.max(1, ...Object.values(o)), pct = (n) => Math.round(n / U.length * 100)
+  const sinTipo = tipo[SIN_CAT.n] || 0
+  return `<div class="panel"><h4>Historial de citas · desde mayo 2026</h4>
+    <div class="det"><b>${U.length}</b> citas del ${esc(fechaMedia(ymdDe(primera)))} a hoy (${nApp} de la app y ${U.length - nApp} de Calendar) · aprox. <b>${nPac}</b> pacientes distintos, <b>${nRec}</b> con 2 o más citas <small>(se agrupan por teléfono o por nombre; es aproximado)</small></div>
+    <div style="margin-top:8px">${Object.keys(mes).sort().map((k) => barraIng(nombreMes(k), mes[k], mx(mes), `${mes[k]} citas`)).join('')}</div></div>
+    <div class="panel"><h4>Por día de la semana · promedio por día</h4>
+      ${DIAS_SEM.map((n, i) => dow[i] ? barraIng(n, dow[i], mx(dow), `${dow[i]} · ${(dow[i] / Math.max(diasDe[i], 1)).toFixed(1)} por día`) : '').join('')}</div>
+    <div class="panel"><h4>Por hora de inicio</h4>
+      ${Object.keys(hora).map(Number).sort((a, b) => a - b).map((h) => barraIng(`${h}:00`, hora[h], mx(hora), `${hora[h]} citas`)).join('')}</div>
+    <div class="panel"><h4>Por tipo de tratamiento</h4>
+      ${Object.entries(tipo).sort((a, b) => b[1] - a[1]).map(([k, n]) => barraIng(k, n, mx(tipo), `${n} · ${pct(n)}%`)).join('')}
+      <div class="det" style="font-size:12px;margin-top:8px;color:var(--gris)">${sinTipo ? `${pct(sinTipo)}% de las citas quedan en "Otro / sin anotar" porque el título de Calendar no dice el tratamiento. ` : ''}Calendar no dice si el paciente asistió, así que aquí no hay inasistencias; solo existen para las citas marcadas en la app. Los eventos que ya eran citas de la app no se cuentan dos veces.</div>
+      <div style="margin-top:8px">${boton('Actualizar historial')}</div></div>`
+}
+
 // ---- Avance, metas, proyección e histórico de ingresos (solo recepción y doctor) ----
 // Real = pagos de la app + ingresos históricos cargados. Estimado = tratamientos anotados × lista de precios; nunca se mezclan.
 // Calendar se lee solo por título (lo autorizado) y solo cuando se pide con el botón: no se descarga en cada visita.
@@ -1955,15 +2049,14 @@ async function panelAvance() {
   const per = periodosIngreso(), ahora = Date.now()
   const [rm, rp, rh] = await Promise.all([
     sb.from('metas_ingreso').select('tipo, monto'),
-    sb.from('pagos').select('monto, fecha').gte('fecha', inicioDiaUTC(per[2].ini)).eq('anulado', false).limit(10000),
-    sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', per[2].ini).eq('anulado', false).limit(10000)])
+    traerTodo(() => sb.from('pagos').select('monto, fecha').gte('fecha', inicioDiaUTC(per[2].ini)).eq('anulado', false).order('fecha').order('id')),
+    traerTodo(() => sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', per[2].ini).eq('anulado', false).order('fecha').order('id'))])
   for (const x of [rm, rp, rh]) if (x.error) throw x.error
   const metas = Object.fromEntries((rm.data || []).map((x) => [x.tipo, Number(x.monto)]))
   let futuro
   if (ingCal) futuro = ingCal.futuro
   else {
-    const rc = await sb.from('citas').select('id, inicio, estado, tratamiento').gte('inicio', new Date().toISOString()).lt('inicio', inicioDiaUTC(sumaDias(per[2].fin, 1))).in('estado', ACTIVAS).limit(3000)
-    if (rc.error) throw rc.error
+    const rc = await traerTodo(() => sb.from('citas').select('id, inicio, estado, tratamiento').gte('inicio', new Date().toISOString()).lt('inicio', inicioDiaUTC(sumaDias(per[2].fin, 1))).in('estado', ACTIVAS).order('inicio').order('id'))
     futuro = (rc.data || []).map((c) => ({ inicio: c.inicio, trat: c.tratamiento, fuente: 'app' }))
   }
   const esDoctor = rolActual === 'doctor'
@@ -1987,6 +2080,12 @@ async function panelAvance() {
     : `<div style="margin-top:6px"><button type="button" class="btn" data-ingcal="1">Incluir Calendar: histórico y proyección</button><div class="det" style="font-size:12px;margin-top:4px">Lee los eventos del Calendar del doctor (solo título, nada más) de los últimos 12 meses y hasta fin de año. Tarda unos segundos.</div></div>`
   return `<div class="nota"><b>Avance y proyección</b> · es aproximado, no es ingreso confirmado. La proyección suma lo cobrado más 1 de cada tratamiento reconocido en las citas que faltan; las citas sin tratamiento, o "por definir" (prótesis, urgencia, ortodoncia), no suman, y lo que aún no se agenda tampoco.</div>${tarjetas}${pie}`
 }
+// ¿Este evento de Calendar ya es una cita de la app? Por el mismo evento, o por misma hora (±5 min) y mismo teléfono o mismo primer nombre.
+function detectorEnApp(citasApp) {
+  const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
+  return (b) => yaEsCita(b, propios) || citasApp.some((c) => Math.abs(new Date(c.inicio) - new Date(b.inicio)) < 5 * 60000
+    && ((b.telefono && c.whatsapp && b.telefono === c.whatsapp) || (claveN(c.paciente).split(' ')[0].length >= 3 && claveN(c.paciente).split(' ')[0] === claveN(b.titulo).split(' ')[0])))
+}
 async function cargarIngresoCalendar() {
   await cargarPrecios()
   const hoy = hoyClinica(), a = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7)), meses = []
@@ -2004,15 +2103,13 @@ async function cargarIngresoCalendar() {
   }
   const ini = inicioDiaUTC(meses[0].desde), fin = inicioDiaUTC(sumaDias(meses.at(-1).hasta, 1))
   const [rc, rv, rp, rh] = await Promise.all([
-    sb.from('citas').select('id, inicio, estado, tratamiento, paciente, whatsapp, calendar_event_id').gte('inicio', ini).lt('inicio', fin).limit(5000),
-    sb.from('v_cobros').select('cita_id, estado').gte('creado_en', ini).limit(5000),
-    sb.from('pagos').select('monto, fecha').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).limit(10000),
-    sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', meses[0].desde).lte('fecha', meses.at(-1).hasta).eq('anulado', false).limit(10000)])
+    traerTodo(() => sb.from('citas').select('id, inicio, estado, tratamiento, paciente, whatsapp, calendar_event_id').gte('inicio', ini).lt('inicio', fin).order('inicio').order('id')),
+    traerTodo(() => sb.from('v_cobros').select('cita_id, estado').gte('creado_en', ini).order('creado_en').order('id')),
+    traerTodo(() => sb.from('pagos').select('monto, fecha').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).order('fecha').order('id')),
+    traerTodo(() => sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', meses[0].desde).lte('fecha', meses.at(-1).hasta).eq('anulado', false).order('fecha').order('id'))])
   for (const x of [rc, rv, rp, rh]) if (x.error) throw x.error
   const citasApp = rc.data || [], conCobro = new Set((rv.data || []).filter((x) => x.estado !== 'anulado' && x.cita_id).map((x) => x.cita_id))
-  const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
-  const yaEnApp = (b) => yaEsCita(b, propios) || citasApp.some((c) => Math.abs(new Date(c.inicio) - new Date(b.inicio)) < 5 * 60000
-    && ((b.telefono && c.whatsapp && b.telefono === c.whatsapp) || (claveN(c.paciente).split(' ')[0].length >= 3 && claveN(c.paciente).split(' ')[0] === claveN(b.titulo).split(' ')[0])))
+  const yaEnApp = detectorEnApp(citasApp)
   const ahora = Date.now(), items = []
   let dup = 0
   for (const c of citasApp) {
@@ -2050,17 +2147,18 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
   await cargarPrecios()
   const ini = inicioDiaUTC(r.desde), fin = inicioDiaUTC(r.hasta)
   const [rp, rv, tabla] = await Promise.all([
-    sb.from('pagos').select('monto, forma, fecha, cobro_id').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).limit(5000),
-    sb.from('v_cobros').select('id, estado').gte('creado_en', ini).lt('creado_en', fin).limit(2000),
+    traerTodo(() => sb.from('pagos').select('monto, forma, fecha, cobro_id').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).order('fecha').order('id')),
+    traerTodo(() => sb.from('v_cobros').select('id, estado').gte('creado_en', ini).lt('creado_en', fin).order('creado_en').order('id')),
     panelAvance().catch((e) => `<div class="nota">No se pudo calcular el avance: ${esc(e.message)}</div>`)])
   if (rp.error) throw rp.error
   if (rv.error) throw rv.error
   const pagos = rp.data || [], cobIds = (rv.data || []).filter((x) => x.estado !== 'anulado').map((x) => x.id)
   let conc = []
   if (cobIds.length) {
-    const rc = await sb.from('cobro_conceptos').select('concepto, cantidad, precio_unitario').in('cobro_id', cobIds).limit(5000)
-    if (rc.error) throw rc.error
-    conc = rc.data || []
+    for (let i = 0; i < cobIds.length; i += 100) {   // de 100 en 100 para no alargar demasiado la dirección de la consulta
+      const rc = await traerTodo(() => sb.from('cobro_conceptos').select('concepto, cantidad, precio_unitario').in('cobro_id', cobIds.slice(i, i + 100)).order('id'))
+      conc.push(...rc.data)
+    }
   }
   const cobrado = r2(pagos.reduce((s, x) => s + Number(x.monto), 0)), nCob = new Set(pagos.map((x) => x.cobro_id)).size
   const estP = ingCal   // con Calendar leído, el estimado incluye también sus citas futuras (sin duplicar las de la app)
