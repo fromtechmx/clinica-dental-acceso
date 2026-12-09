@@ -101,6 +101,7 @@
   .turno .pista .linea { position:absolute; left:0; right:0; border-top:1px solid #EEF2F3; }
   .bloque { position:absolute; left:2px; right:2px; border-radius:6px; padding:3px 7px; overflow:hidden; font-size:12px; line-height:1.25; cursor:pointer; color:var(--navy); }
   .bloque.cita-b { border-left:4px solid var(--c); background:color-mix(in srgb, var(--c) 16%, #fff); box-shadow:0 0 0 2px #fff; }
+  .bloque.cita-b.cal { white-space:normal; line-height:1.2; text-overflow:clip; }
   .bloque.cita-b.cal { border-left-style:dashed; background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 12%, #fff) 0 8px, color-mix(in srgb, var(--c) 20%, #fff) 8px 16px); cursor:default; }
   .tarjeta-cal { display:grid; grid-template-columns:70px 1fr auto; gap:8px; align-items:center; padding:8px 10px; border:1px dashed #B7C6CA; border-radius:8px; background:#FAFCFC; font-size:14px; }
   .bloque.cita-b.no_asistio { opacity:.55; text-decoration:line-through; }
@@ -507,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.18.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.18.1', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -692,7 +693,7 @@ function horarioDia(ymd, citas, ppm, lado = false, desde = 0) {
       const cat = categoria(c.tratamiento), k = carril.get(c.id), ancho = 100 / nCarriles, h = (fin - m) * ppm - 2
       if (c.es_cal) return `<div class="bloque cita-b cal" style="--c:${cat.c};top:${(m - a) * ppm + 1}px;height:${h}px;left:calc(${k * ancho}% + 2px);right:auto;width:calc(${ancho}% - 4px)"
         title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · solo en Google Calendar">
-        <b>${esc(horaDe(c.inicio))}</b> 📅 ${esc(c.paciente)}${h > 30 ? `<div>Solo en Calendar · ${c.duracion_min} min</div>` : ''}</div>`
+        <b>${esc(horaDe(c.inicio))}</b> 📅 ${esc(c.paciente)}</div>`
       return `<div class="bloque cita-b ${esc(c.estado)}" data-id="${esc(c.id)}" style="--c:${cat.c};top:${(m - a) * ppm + 1}px;height:${h}px;left:calc(${k * ancho}% + 2px);right:auto;width:calc(${ancho}% - 4px)"
         title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · ${esc(c.tratamiento || cat.n)} · ${esc(ESTADOS[c.estado])}">
         <b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}${c.estado === 'confirmada' ? ' ✓' : ''}${c.es_ficticia ? ' <span class="eti prueba">PRUEBA</span>' : ''}
