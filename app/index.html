@@ -503,7 +503,7 @@
 <datalist id="lTrat">
   <option value="Valoración"><option value="Limpieza dental"><option value="Resina"><option value="Extracción">
   <option value="Endodoncia"><option value="Blanqueamiento"><option value="Revisión de brackets"><option value="Colocación de brackets">
-  <option value="Valoración de ortodoncia"><option value="Prótesis"><option value="Urgencia">
+  <option value="Prótesis"><option value="Urgencia">
 </datalist>
 
 <script type="module">
@@ -514,7 +514,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.8', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.9', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -534,7 +534,7 @@ const SIN_CAT = { k: 'otro', n: 'Otro / sin anotar', c: '#8A979C' }
 // Con varios tratamientos, el color de la cita sigue al primero de la lista
 const categoria = (t) => { const p = String(t || '').split(',')[0]; return CATEGORIAS.find((x) => x.re.test(p)) || SIN_CAT }
 const TRATAMIENTOS = ['Valoración', 'Limpieza dental', 'Resina', 'Extracción', 'Endodoncia', 'Blanqueamiento',
-  'Revisión de brackets', 'Colocación de brackets', 'Valoración de ortodoncia', 'Prótesis', 'Urgencia']
+  'Revisión de brackets', 'Colocación de brackets', 'Prótesis', 'Urgencia']
 function ponerTratamientos(valor) {
   const partes = String(valor || '').split(',').map((s) => s.trim()).filter(Boolean)
   const conocidos = new Set(TRATAMIENTOS.map((t) => t.toLowerCase()))
