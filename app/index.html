@@ -360,6 +360,7 @@
       <button data-seccion="trabajos">4 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
       <button data-seccion="insumos">5 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
       <button data-seccion="indicadores">6 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
+      <button data-seccion="costos" id="navCostos" class="oculto">7 · Costos</button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -375,7 +376,7 @@
       <button class="btn" id="bHoy" type="button">Hoy</button>
       <button class="btn" id="bSig" type="button" aria-label="Siguiente">▶</button>
       <div class="fecha" id="tFecha"></div>
-      <button class="btn oculto" id="bBloq" type="button">🔒 Bloquear</button>
+      <button class="btn oculto" id="bBloq" type="button" style="font-size:12px;padding:6px 10px">🔒 Bloquear horarios y fechas</button>
       <label class="chk"><input type="checkbox" id="cCanceladas" style="width:auto"> Ver canceladas</label>
     </div>
     <div class="nav oculto" id="navCerrados">
@@ -620,7 +621,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.28.2', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.29.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1040,8 +1041,11 @@ async function pintar() {
   const cont = $('contenido')
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
+  if (!['costos', 'indicadores'].includes(seccion)) claveCostos = ''   // la clave solo vive mientras se está en Costos o Indicadores
+  $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || seccion === 'costos')
   $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente', cobros: '+ Nuevo cobro' }[seccion]
   $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
+  if (seccion === 'costos') { $('navFechas').classList.add('oculto'); await pintarCostos(); return }
   if (seccion === 'indicadores') { $('navFechas').classList.add('oculto'); await pintarIndicadores(); contarAlertas(); return }
   if (seccion === 'pacientes') { $('navFechas').classList.add('oculto'); await pintarPacientes(); contarAlertas(); return }
   if (seccion === 'cobros') { $('navFechas').classList.add('oculto'); await pintarCobros(); return }
@@ -1479,6 +1483,8 @@ $('contenido').addEventListener('click', (e) => {
   const kb = e.target.closest('[data-cob]')
   if (kb) { abrirCobro(kb.dataset.cob); return }
   if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
+  const cg = e.target.closest('[data-costoguardar]')
+  if (cg) { guardarCosto(cg.dataset.costoguardar); return }
   const gp = e.target.closest('[data-planid]')
   if (gp) { e.stopPropagation(); guardarPlan(gp.dataset.planid); return }
   const hp = e.target.closest('[data-hojapdf]')
@@ -2092,8 +2098,119 @@ async function llenarOcupacionMensual() {
     const c2 = $('ocMesBox'); if (c2 === caja) caja.innerHTML = htmlOcupacionMensual(ocMes)
   } catch (e) { if ($('ocMesBox') === caja) caja.innerHTML = `<div class="nota">No se pudo calcular la ocupación mensual: ${esc(e.message)}</div>` }
 }
+// ---------- Clave del doctor, Costos y utilidad bruta ----------
+let claveCostos = ''   // solo en memoria: se borra al salir de Costos/Indicadores, al cerrar sesión o al recargar
+const claveConfigurada = async () => { try { const { data, error } = await sb.rpc('costos_clave_configurada'); return !error && data === true } catch { return false } }
+function pantallaClave(titulo, configurada) {
+  const cont = $('contenido'), crear = !configurada && rolActual === 'doctor'
+  cont.innerHTML = `<form class="panel" id="fClaveGate" style="max-width:420px;margin:24px auto" autocomplete="off">
+    <h4>🔒 ${esc(titulo)}</h4>
+    <div class="det" style="margin-bottom:8px">${crear ? 'Crea la clave del doctor (mínimo 6 caracteres). Solo quien la sepa podrá abrir Indicadores y Costos.' : 'Escribe la clave del doctor para abrir esta sección.'}</div>
+    <input id="gClave" type="password" autocomplete="new-password" placeholder="${crear ? 'Clave nueva' : 'Clave del doctor'}" required style="width:100%;padding:10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+    ${crear ? '<input id="gClave2" type="password" autocomplete="new-password" placeholder="Repite la clave" required style="width:100%;margin-top:8px;padding:10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">' : ''}
+    <div class="error" id="gError" style="margin-top:6px"></div>
+    <div class="acciones" style="margin-top:8px"><button class="btn prim" type="submit">${crear ? 'Crear clave y entrar' : 'Abrir'}</button></div>
+    ${!configurada && !crear ? '<div class="det" style="margin-top:8px">Aún no hay clave: el doctor debe crearla desde 7 · Costos.</div>' : ''}</form>`
+  $('gClave').focus()
+  $('fClaveGate').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('gError').textContent = ''
+    const c = $('gClave').value
+    if (crear) {
+      if (c !== $('gClave2').value) { $('gError').textContent = 'Las dos claves no coinciden.'; return }
+      const { data, error } = await sb.rpc('costos_definir_clave', { p_actual: '', p_nueva: c })
+      if (error || !data?.ok) { $('gError').textContent = data?.error || error?.message || 'No se pudo crear la clave.'; return }
+      toast('Clave creada')
+    } else {
+      const { data, error } = await sb.rpc('costos_verificar', { p_clave: c })
+      if (error || !data?.ok) { $('gError').textContent = data?.error || error?.message || 'No se pudo comprobar la clave.'; $('gClave').value = ''; return }
+    }
+    claveCostos = c; pintar()
+  })
+}
+const COSTO_FALLO = (d, er) => d?.error || er?.message || 'Error'
+async function leerCostos() {
+  const { data, error } = await sb.rpc('costos_leer', { p_clave: claveCostos })
+  if (error || !data?.ok) { claveCostos = ''; throw new Error(COSTO_FALLO(data, error)) }
+  return new Map((data.data || []).map((x) => [x.concepto, { costo: Number(x.costo), nota: x.nota || '' }]))
+}
+async function pintarCostos() {
+  const cont = $('contenido')
+  if (rolActual !== 'doctor') { cont.innerHTML = '<div class="vacio">Esta sección es solo del doctor.</div>'; return }
+  if (!claveCostos) { pantallaClave('Costos', await claveConfigurada()); return }
+  cont.innerHTML = '<div class="vacio">Cargando costos…</div>'
+  try {
+    await cargarPrecios()
+    const costos = await leerCostos()
+    const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
+    const conCosto = preciosCache.filter((p) => costos.has(p.concepto)).length
+    cont.innerHTML = `<div class="nota"><b>Costo de materiales y laboratorio por tratamiento.</b> Con esto Indicadores calcula la utilidad bruta (lo cobrado menos el costo de lo cobrado). Los costos se aplican igual a todos los periodos: si cambian, la utilidad de meses anteriores también se recalcula. ${conCosto} de ${preciosCache.length} tratamientos tienen costo.</div>
+      ${grupos.map((g) => `<div class="panel" style="margin-top:10px"><h4>${esc(g)}</h4>
+        ${preciosCache.filter((p) => (p.grupo || 'Otros') === g).map((p) => {
+          const c = costos.get(p.concepto), margen = c && Number(p.precio) > 0 ? Math.round((Number(p.precio) - c.costo) / Number(p.precio) * 100) : null
+          return `<div class="costo-fila" style="display:grid;grid-template-columns:1fr;gap:6px;padding:8px 0;border-top:1px solid #eee">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="font-size:13px">${esc(p.concepto)}</b><span class="det">Precio de lista ${esc(pesos(Number(p.precio)))}${margen !== null ? ` · margen ${margen}%` : ''}</span></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <input data-costo="${esc(p.concepto)}" inputmode="decimal" placeholder="Costo $" value="${c ? esc(c.costo) : ''}" style="width:110px;padding:8px;border:1.5px solid ${c ? '#B7C6CA' : '#E06808'};border-radius:8px;font:inherit">
+              <input data-costonota="${esc(p.concepto)}" maxlength="200" placeholder="Nota (opcional)" value="${c ? esc(c.nota) : ''}" style="flex:1;min-width:120px;padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+              <button type="button" class="btn" data-costoguardar="${esc(p.concepto)}">Guardar</button></div></div>`
+        }).join('')}</div>`).join('')}
+      <div class="panel" style="margin-top:10px"><h4>Cambiar la clave</h4>
+        <form id="fCambiaClave" autocomplete="off" style="display:grid;gap:6px;max-width:320px">
+          <input id="ccActual" type="password" autocomplete="new-password" placeholder="Clave actual" required style="padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+          <input id="ccNueva" type="password" autocomplete="new-password" placeholder="Clave nueva (mín. 6)" required style="padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+          <button class="btn" type="submit">Cambiar clave</button><div class="error" id="ccError"></div></form></div>`
+    $('fCambiaClave').addEventListener('submit', async (e) => {
+      e.preventDefault(); $('ccError').textContent = ''
+      const { data, error } = await sb.rpc('costos_definir_clave', { p_actual: $('ccActual').value, p_nueva: $('ccNueva').value })
+      if (error || !data?.ok) { $('ccError').textContent = COSTO_FALLO(data, error); return }
+      claveCostos = $('ccNueva').value; $('ccActual').value = ''; $('ccNueva').value = ''; toast('Clave cambiada')
+    })
+  } catch (e) { if (!claveCostos) pantallaClave('Costos', await claveConfigurada()); else cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los costos: ${esc(e.message)}</div>` }
+}
+async function guardarCosto(concepto) {
+  const q = (a) => [...document.querySelectorAll(`[${a}]`)].find((x) => x.getAttribute(a) === concepto)
+  const txt = q('data-costo').value.replace(/[$,\s]/g, ''), nota = q('data-costonota').value.trim()
+  if (txt && !/^\d+(\.\d{1,2})?$/.test(txt)) { toast('El costo debe ser un monto, por ejemplo 350 o 1250.50'); return }
+  const { data, error } = await sb.rpc('costos_guardar', { p_clave: claveCostos, p_concepto: concepto, p_costo: txt ? Number(txt) : null, p_nota: nota || null })
+  if (error || !data?.ok) { toast('No se pudo guardar: ' + COSTO_FALLO(data, error)); if (/clave|intentos/i.test(COSTO_FALLO(data, error))) { claveCostos = ''; pintar() } return }
+  toast(txt ? 'Costo guardado' : 'Costo quitado'); pintarCostos()
+}
+// Utilidad bruta = cobrado − costo de lo cobrado. El costo de cada cobro se reparte en proporción a lo pagado en el periodo (un abono de brackets lleva su parte del costo).
+async function calcUtilidad(pagos) {
+  const costos = await leerCostos()
+  const porCobro = new Map(); for (const x of pagos) porCobro.set(x.cobro_id, r2((porCobro.get(x.cobro_id) || 0) + Number(x.monto)))
+  const ids = [...porCobro.keys()], tot = new Map(), cons = new Map()
+  for (let i = 0; i < ids.length; i += 100) {
+    const ch = ids.slice(i, i + 100)
+    const [a, b] = await Promise.all([traerTodo(() => sb.from('v_cobros').select('id, total').in('id', ch).order('id')), traerTodo(() => sb.from('cobro_conceptos').select('cobro_id, concepto, cantidad').in('cobro_id', ch).order('id'))])
+    for (const x of a.data) tot.set(x.id, Number(x.total))
+    for (const x of b.data) (cons.get(x.cobro_id) || cons.set(x.cobro_id, []).get(x.cobro_id)).push(x)
+  }
+  let cobradoTotal = 0, cobradoCon = 0, costo = 0; const sinCosto = new Map()
+  for (const [id, pagado] of porCobro) {
+    cobradoTotal += pagado
+    const lista = cons.get(id) || [], faltan = lista.filter((x) => !costos.has(x.concepto))
+    if (!lista.length || faltan.length) { for (const x of faltan) sinCosto.set(x.concepto, (sinCosto.get(x.concepto) || 0) + 1); continue }
+    const costoCobro = lista.reduce((s, x) => s + x.cantidad * costos.get(x.concepto).costo, 0), total = tot.get(id) || 0
+    cobradoCon += pagado; costo += total > 0 ? costoCobro * Math.min(1, pagado / total) : 0
+  }
+  return { cobradoTotal: r2(cobradoTotal), cobradoCon: r2(cobradoCon), costo: r2(costo), utilidad: r2(cobradoCon - costo), sinCosto: [...sinCosto.keys()] }
+}
+function htmlUtilidad(u, r) {
+  const margen = u.cobradoCon > 0 ? Math.round(u.utilidad / u.cobradoCon * 100) : null, cob = u.cobradoTotal > 0 ? Math.round(u.cobradoCon / u.cobradoTotal * 100) : null
+  return `<div class="kpis"><div class="kpi"><div class="v">${u.cobradoCon ? esc(pesos(u.utilidad)) : '—'}</div><div class="t">Utilidad bruta · ${esc(r.nombre.toLowerCase())}</div>
+      <div class="s">${u.cobradoCon ? `${margen}% de margen · cobrado ${esc(pesos(u.cobradoCon))} − costo ${esc(pesos(u.costo))}` : 'Sin cobros con costo capturado'}</div></div>
+    <div class="kpi ${cob !== null && cob < 100 ? 'alerta' : ''}"><div class="v">${cob === null ? '—' : cob + '%'}</div><div class="t">Cobrado con costo capturado</div>
+      <div class="s">${u.sinCosto.length ? `Faltan costos de: ${esc(u.sinCosto.slice(0, 6).join(', '))}${u.sinCosto.length > 6 ? '…' : ''}. Captúralos en 7 · Costos.` : u.cobradoTotal ? 'Todos los conceptos cobrados tienen costo.' : ''}</div></div></div>
+    <div class="det" style="font-size:12px;color:var(--gris);margin:-4px 0 10px">Utilidad bruta = cobrado (pagos de la app) − costo de materiales y laboratorio de lo cobrado; no incluye gastos fijos (renta, sueldos, luz). Solo cuenta cobros donde todos los conceptos tienen costo. El costo de cada cobro se reparte en proporción a lo pagado: un abono de brackets lleva su parte. No incluye los ingresos históricos cargados a mano ni lo cobrado sin concepto.</div>`
+}
 async function pintarIndicadores() {
   const cont = $('contenido')
+  let avisoClave = ''
+  if (!claveCostos) {
+    if (await claveConfigurada()) { pantallaClave('Indicadores', true); return }
+    if (rolActual === 'doctor') avisoClave = '<div class="nota" style="margin-bottom:10px">🔒 Indicadores y Costos aún no tienen clave. Créala en <b>7 · Costos</b> para que solo tú puedas abrirlos y para ver la utilidad bruta.</div>'
+  }
   const r = rangoPeriodo(periodo)
   if ((new Date(r.hasta) - new Date(r.desde)) / 864e5 > 35) cont.innerHTML = '<div class="vacio">Leyendo las citas y Google Calendar de todo el periodo… (unos segundos)</div>'
   try {
@@ -2144,7 +2261,7 @@ async function pintarIndicadores() {
     if (puedeCobrar()) { try { dinero = await bloqueIngresos(r, citas, filasDias, ahora, calSolo) } catch (e) { dinero = `<div class="nota" style="margin-bottom:10px">No se pudo calcular el ingreso: ${esc(e.message)}</div>` } }
     let hist = ''
     if (rolActual !== 'asistente_virtual') { try { hist = await panelHistorialCitas() } catch (e) { hist = `<div class="nota" style="margin-top:10px">No se pudo calcular el historial de citas: ${esc(e.message)}</div>` } }
-    cont.innerHTML = `
+    cont.innerHTML = avisoClave + `
       <div class="periodos">${[['semana', 'Esta semana'], ['semana_ant', 'Semana pasada'], ['mes', 'Este mes'], ['mes_ant', 'Mes pasado'], ['anio', 'Este año'], ['rango', 'Entre fechas']]
         .map(([k, t]) => `<button type="button" data-periodo="${k}" class="${periodo === k ? 'activa' : ''}">${t}</button>`).join('')}</div>
       ${periodo === 'rango' ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px"><label class="det">Del <input type="date" id="rgDesde" value="${esc(rangoPers?.desde || r.desde)}" max="${esc(hoyClinica())}"></label>
@@ -2545,7 +2662,9 @@ async function bloqueIngresos(r, citas, filasDias, ahora, calSolo = []) {
   const tipos = {}; for (const x of conc) { const g = precioDe(x.concepto)?.grupo || x.concepto; tipos[g] = r2((tipos[g] || 0) + x.cantidad * Number(x.precio_unitario)) }
   const listaT = Object.entries(tipos).sort((a, b) => b[1] - a[1]), maxT = Math.max(1, ...listaT.map((t) => t[1]))
   const barra = (n, v, mx, txt) => `<div class="barra-fila"><div>${esc(n)}</div><div class="riel"><div class="llena" style="width:${Math.round(v / mx * 100)}%"></div></div><div class="val">${esc(txt)}</div></div>`
-  return `<div class="kpis">
+  let utilHtml = ''
+  if (rolActual === 'doctor' && claveCostos) { try { utilHtml = htmlUtilidad(await calcUtilidad(pagos), r) } catch (e) { utilHtml = `<div class="nota" style="margin-bottom:10px">No se pudo calcular la utilidad bruta: ${esc(e.message)}</div>` } }
+  return utilHtml + `<div class="kpis">
       <div class="kpi"><div class="v">${esc(pesos(cobrado))}</div><div class="t">Cobrado · ${esc(r.nombre.toLowerCase())}</div><div class="s">${nCob} cobro${nCob === 1 ? '' : 's'} con pago</div></div>
       <div class="kpi"><div class="v" style="font-size:${est.length ? '20px' : 'inherit'}">${est.length ? esc(rangoPesos(lo, hi)) : '—'}</div><div class="t">Por cobrar (estimado)</div><div class="s">${est.length ? `${est.length} cita${est.length === 1 ? '' : 's'} pendiente${est.length === 1 ? '' : 's'} con tratamiento anotado` : 'Sin citas pendientes con estimado en este periodo'}</div></div>
     </div>
@@ -2939,6 +3058,7 @@ async function entrar() {
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('bBloq').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('tabPlan').classList.toggle('oculto', rol === 'asistente_virtual')
+  $('navCostos').classList.toggle('oculto', rol !== 'doctor'); claveCostos = ''
   await cargarBloqueos(); await cargarPlan()
   $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
