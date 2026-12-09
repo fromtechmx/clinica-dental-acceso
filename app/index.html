@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.24.1', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.25.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1774,6 +1774,44 @@ function calSoloCitas(bloques, citasApp, desde, hastaExcl) {
     .map((b) => ({ id: 'cal:' + b.uid + b.inicio, es_cal: true, uid: b.uid, paciente: b.titulo || '(sin título)', tratamiento: sugerirTrat(b.titulo).join(', '), whatsapp: b.telefono || '',
       inicio: b.inicio, fin: b.fin, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar' }))
 }
+// Tasa de ocupación por mes: horas agendadas (citas no canceladas de la app + citas solo de Calendar) entre las horas de horario del mes completo.
+let ocMes = null   // { en, filas, calOk, nCal }
+async function calcOcupacionMensual() {
+  const hoy = hoyClinica(), y = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7))
+  const desde = `${y}-01-01`, sig = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+  const citas = await cargar(desde, sig)
+  const bl = await calendarRango(desde, sig)
+  const calSolo = bl ? calSoloCitas(bl, citas, desde, sig) : []
+  const todas = [...citas.filter((c) => c.estado !== 'cancelada'), ...calSolo]
+  const mapa = {}
+  const fila = (k) => mapa[k] || (mapa[k] = { clave: k, cap: 0, capHoy: 0, ag: 0, agHoy: 0, n: 0, nHoy: 0 })
+  for (let d = desde; d < sig; d = sumaDias(d, 1)) { const f = fila(d.slice(0, 7)), mh = minutosHorario(d); f.cap += mh; if (d <= hoy) f.capHoy += mh }
+  for (const c of todas) { const d = ymdDe(c.inicio), f = fila(d.slice(0, 7)), dur = c.duracion_min || 0; f.ag += dur; f.n++; if (d <= hoy) { f.agHoy += dur; f.nHoy++ } }
+  return { en: Date.now(), filas: Object.values(mapa).sort((a, b) => a.clave.localeCompare(b.clave)), calOk: bl !== null, nCal: calSolo.length }
+}
+function htmlOcupacionMensual(o) {
+  const hoyMes = hoyClinica().slice(0, 7)
+  const filas = o.filas.map((f) => {
+    const p = pct(f.ag, f.cap), actual = f.clave === hoyMes
+    const aFecha = actual ? `<div class="det" style="font-size:12px;color:var(--gris);margin:-2px 0 6px 0">A la fecha (días transcurridos): <b>${pct(f.agHoy, f.capHoy)}%</b> · ${Math.round(f.agHoy / 60)} h de ${Math.round(f.capHoy / 60)} h · ${f.nHoy} cita${f.nHoy === 1 ? '' : 's'}</div>` : ''
+    return `<div class="barra-fila" title="${f.n} citas · ${Math.round(f.ag / 60)} h de ${Math.round(f.cap / 60)} h">
+      <div>${esc(nombreMes(f.clave))}</div><div class="riel"><div class="llena" style="width:${Math.min(p, 100)}%"></div></div>
+      <div class="val">${p}% · ${f.n} cita${f.n === 1 ? '' : 's'}</div></div>
+      <div class="det" style="font-size:12px;color:var(--gris);margin:-2px 0 ${actual ? '2' : '8'}px 0">${Math.round(f.ag / 60)} h agendadas de ${Math.round(f.cap / 60)} h de horario${actual ? ' (mes completo, incluye citas futuras)' : ''}</div>${aFecha}`
+  }).join('')
+  const tot = o.filas.reduce((s, f) => ({ ag: s.ag + f.ag, cap: s.cap + f.cap }), { ag: 0, cap: 0 })
+  return `<div class="panel"><h4>Tasa de ocupación por mes · este año</h4>${filas}
+    <div class="det" style="margin-top:4px"><b>Acumulado del año</b> (meses completos): ${pct(tot.ag, tot.cap)}% · ${Math.round(tot.ag / 60)} h de ${Math.round(tot.cap / 60)} h</div>
+    ${o.calOk ? '' : '<div class="nota" style="margin-top:8px">⚠ No se pudo leer Google Calendar: solo cuentan las citas capturadas en la app.</div>'}
+    <div class="det" style="font-size:12px;color:var(--gris);margin-top:8px">Tasa = horas de citas no canceladas (app${o.nCal ? ` + ${o.nCal} solo en Calendar` : ' + Calendar'}) ÷ horas de horario del mes completo (L–V 8.5 h, sábado 5 h; no descuenta días festivos ni vacaciones). Cuenta el tiempo de cada cita, no el número de citas: una cita larga ocupa más espacios.</div></div>`
+}
+async function llenarOcupacionMensual() {
+  const caja = $('ocMesBox'); if (!caja) return
+  try {
+    if (!ocMes || Date.now() - ocMes.en > 5 * 60e3) ocMes = await calcOcupacionMensual()
+    const c2 = $('ocMesBox'); if (c2 === caja) caja.innerHTML = htmlOcupacionMensual(ocMes)
+  } catch (e) { if ($('ocMesBox') === caja) caja.innerHTML = `<div class="nota">No se pudo calcular la ocupación mensual: ${esc(e.message)}</div>` }
+}
 async function pintarIndicadores() {
   const cont = $('contenido')
   const r = rangoPeriodo(periodo)
@@ -1850,6 +1888,7 @@ async function pintarIndicadores() {
           <div>${esc(x.etq || fechaCorta(x.d))}</div><div class="riel"><div class="llena" style="width:${Math.min(x.p, 100)}%"></div></div>
           <div class="val">${x.p}% · ${x.n} cita${x.n === 1 ? '' : 's'}</div></div>`).join('') : '<div class="det" style="color:var(--gris)">Sin citas en este periodo.</div>'}
       </div>
+      ${rolActual !== 'asistente_virtual' ? '<div id="ocMesBox"><div class="panel"><h4>Tasa de ocupación por mes · este año</h4><div class="det" style="color:var(--gris)">Calculando…</div></div></div>' : ''}
       ${panelPorTipo([...citas, ...calSolo], r.nombre)}
       <div class="panel"><h4>¿ALEX mandó los avisos? · ${esc(r.nombre.toLowerCase())}</h4>
         <div class="tabla-cump" role="table">
@@ -1863,6 +1902,7 @@ async function pintarIndicadores() {
       ${reporteAsistencia(pasadas, r.nombre)}
       ${hist}
       <div class="nota" style="margin-top:10px">Ocupación = horas agendadas (sin canceladas) entre las horas del horario: L–V 8.5 h y sábado 5 h. Las inasistencias solo cuentan si Liz marca cada cita como "Asistió" o "No asistió".</div>`
+    llenarOcupacionMensual()
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
 
@@ -2567,7 +2607,7 @@ async function entrar() {
   }
   $('quien').textContent = acc.nombre || user.email
   $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
-  rolActual = rol; ingCal = null
+  rolActual = rol; ingCal = null; ocMes = null
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
