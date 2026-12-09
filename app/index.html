@@ -365,6 +365,7 @@
       <button data-vista="dia" class="activa">Día</button>
       <button data-vista="semana">Semana</button>
       <button data-vista="pendientes">Mañana: pendientes <span class="num oculto" id="numPend"></span></button>
+      <button data-vista="plan" id="tabPlan">Tratamientos y costo</button>
     </nav>
   </header>
 
@@ -596,7 +597,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.26.1', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.27.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -843,6 +844,130 @@ const SUGERIR_TRAT = [[/limpieza|profilax/i, 'Limpieza dental'], [/resina|obtura
   [/endodon|nervio|curaci/i, 'Curación'], [/blanque/i, 'Blanqueamiento'], [/colocaci[oó]n.*bracket|bracket.*colocaci/i, 'Colocación de brackets'],
   [/bracket|orto/i, 'Revisión de brackets'], [/pr[oó]tesis|corona|puente/i, 'Prótesis'], [/urgen/i, 'Urgencia'], [/valora|consulta|revisi[oó]n/i, 'Valoración']]
 const sugerirTrat = (t) => [...new Set(SUGERIR_TRAT.filter(([re]) => re.test(t || '')).map(([, n]) => n))]
+// ---------- «A qué viene»: tratamiento anotado antes de la cita + hoja de costo aproximado ----------
+const PLAN = new Map()       // clave uid#inicio → fila de plan_citas (citas que solo están en Calendar)
+const planItems = new Map()  // citas mostradas ahora (para guardar su tratamiento)
+async function cargarPlan() {
+  try { const r = await traerTodo(() => sb.from('plan_citas').select('*').order('inicio').order('clave')); PLAN.clear(); for (const x of r.data || []) PLAN.set(x.clave, x) } catch {}
+}
+const listaTrat = (t) => String(t || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => ANTES_TRAT[x.toLowerCase()] || x)
+const textoPrecioCita = (trat) => {
+  if (!puedeCobrar() || !preciosCache.length || !listaTrat(trat).length) return ''
+  const e = estimadoCita({ tratamiento: trat })
+  return e.items.length ? ` · aprox. ${rangoPesos(e.min, e.max)}${e.porDefinir.length ? ' + por definir' : ''}` : ' · costo por definir'
+}
+function editorTrat(c) {   // c.plan / c.tratamiento = lo ya anotado; para Calendar sin anotar se sugiere según el título
+  planItems.set(c.id, c)
+  const confirmado = c.es_cal ? (c.plan || '') : (c.tratamiento || '')
+  const sug = c.es_cal && !confirmado ? sugerirTrat(c.paciente) : []
+  const sel = (confirmado ? listaTrat(confirmado) : sug).map((x) => x.toLowerCase()), conocidos = new Set(TRATAMIENTOS.map((t) => t.toLowerCase()))
+  const otros = (confirmado ? listaTrat(confirmado) : []).filter((x) => !conocidos.has(x.toLowerCase())).join(', ')
+  return `<details class="plan-ed" style="grid-column:1/-1"><summary class="det" style="cursor:pointer">A qué viene: <b>${esc(confirmado || 'sin anotar')}</b>${esc(textoPrecioCita(confirmado))}${!confirmado && sug.length ? ` <small>(el título sugiere: ${esc(sug.join(', '))})</small>` : ''}</summary>
+    <div class="trat-checks" data-plantrat="${esc(c.id)}" style="margin-top:6px">${TRATAMIENTOS.map((t) => `<label><input type="checkbox" value="${esc(t)}" ${sel.includes(t.toLowerCase()) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')}</div>
+    <input data-plantro="${esc(c.id)}" maxlength="80" value="${esc(otros)}" placeholder="Otro tratamiento (opcional)" style="margin-top:6px;width:100%;padding:9px 10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">
+    <div class="acciones" style="margin-top:6px"><button class="btn prim" data-planid="${esc(c.id)}" type="button">Guardar</button></div></details>`
+}
+async function guardarPlan(id) {
+  const c = planItems.get(id)
+  if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  const cuadros = [...document.querySelectorAll(`[data-plantrat="${id}"] input:checked`)].map((x) => x.value)
+  const otro = (document.querySelector(`[data-plantro="${id}"]`)?.value || '').trim()
+  const trat = cuadros.concat(otro ? [otro] : []).join(', ').slice(0, 120)
+  const { data: { user } } = await sb.auth.getUser()
+  if (c.es_cal) {
+    const clave = c.uid + '#' + c.inicio
+    const { error } = await sb.from('plan_citas').upsert({ clave, paciente: c.paciente, whatsapp: c.whatsapp || null, inicio: c.inicio, tratamiento: trat || null, actualizado_por: user?.email || '', actualizado_en: new Date().toISOString() }, { onConflict: 'clave' })
+    if (error) { toast('No se pudo guardar: ' + error.message); return }
+    await cargarPlan()
+  } else {
+    const { data, error } = await sb.from('citas').update({ tratamiento: trat || null }).eq('id', id).select('id')
+    if (error || !data?.length) { toast('No se pudo guardar' + (error ? ': ' + error.message : '')); return }
+  }
+  toast(trat ? 'Guardado: ' + trat : 'Tratamiento quitado'); ocMes = null; pintar()
+}
+const nombreLimpio = (t) => String(t || '').replace(/\([^)]*\)/g, '').replace(/\s*[-–]\s*(tel[eé]fono|tel\b|\+?\d).*$/i, '').replace(/\s+/g, ' ').trim() || String(t || '')
+const PLAN_DIAS = 45
+let planGrupos = new Map()
+async function htmlPlan() {
+  const hoy = hoyClinica(), fin = sumaDias(hoy, PLAN_DIAS), ahora = Date.now()
+  if (puedeCobrar()) { try { await cargarPrecios() } catch {} }
+  await cargarPlan()
+  const citas = (await cargar(hoy, fin)).filter((c) => ACTIVAS.includes(c.estado) && new Date(c.fin || c.inicio).getTime() > ahora)
+  const bl = await calendarRango(hoy, fin)
+  const calSolo = bl ? calSoloCitas(bl, citas, hoy, fin).filter((c) => new Date(c.fin).getTime() > ahora) : []
+  const items = [...citas.map((c) => ({ ...c, def: c.tratamiento || '', sug: '' })), ...calSolo.map((c) => ({ ...c, def: c.plan || '', sug: c.plan ? '' : c.tratamiento }))]
+    .sort((a, b) => (a.inicio < b.inicio ? -1 : 1))
+  const grupos = new Map()
+  for (const c of items) {
+    const tel = String(c.whatsapp || '').replace(/\D/g, '').slice(-10), nom = nombreLimpio(c.paciente), k = tel.length === 10 ? 't' + tel : 'n' + claveN(nom)
+    const g = grupos.get(k) || { k, nombre: nom, whatsapp: c.whatsapp || '', citas: [] }
+    if (!g.whatsapp && c.whatsapp) g.whatsapp = c.whatsapp
+    g.citas.push(c); grupos.set(k, g)
+  }
+  planGrupos = grupos
+  const lista = [...grupos.values()].sort((a, b) => (a.citas[0].inicio < b.citas[0].inicio ? -1 : 1))
+  const money = puedeCobrar() && preciosCache.length
+  let sinTrat = 0, tLo = 0, tHi = 0
+  const tarjetas = lista.map((g) => {
+    let lo = 0, hi = 0, defin = 0
+    const filas = g.citas.map((c) => {
+      const efectivo = c.def || c.sug, e = efectivo ? estimadoCita({ tratamiento: efectivo }) : null
+      if (!c.def) sinTrat++
+      if (c.def) defin++
+      if (e) { lo += e.min; hi += e.max }
+      return `<div class="plan-cita" style="padding:6px 0;border-top:1px solid #eee">
+        <div style="font-size:13px"><b>${esc(fechaMedia(ymdDe(c.inicio)))} ${esc(horaDe(c.inicio))}</b> · ${c.def ? esc(c.def) : c.sug ? `<span style="color:#B45F06">sin confirmar · el título sugiere ${esc(c.sug)}</span>` : '<span style="color:#B45F06">sin anotar a qué viene</span>'}
+          ${money && e && e.items.length ? ` · <b>${esc(rangoPesos(e.min, e.max))}</b>${e.porDefinir.length ? ' + por definir (' + esc(e.porDefinir.join(', ')) + ')' : ''}` : money && efectivo ? ' · costo por definir' : ''}${c.es_cal ? ' <small style="color:var(--gris)">(solo Calendar)</small>' : ''}</div>
+        ${editorTrat({ ...c, tratamiento: c.es_cal ? c.tratamiento : c.def })}</div>`
+    }).join('')
+    tLo += lo; tHi += hi
+    return `<div class="panel" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><b>${esc(g.nombre)}</b>
+      <span class="det">${g.whatsapp ? linkWhats(g.whatsapp) : '<span>Sin teléfono</span>'}</span></div>
+      ${filas}
+      ${money ? `<div style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span>${hi ? `Costo aproximado: <b>${esc(rangoPesos(r2(lo), r2(hi)))}</b>` : '<span class="det">Aún sin tratamientos con precio</span>'}</span>
+        ${defin ? `<button type="button" class="btn" data-hojapdf="${esc(g.k)}">Descargar hoja (PDF)</button>` : ''}</div>` : ''}</div>`
+  }).join('')
+  return `<div class="nota">Próximos ${PLAN_DIAS} días (app + Google Calendar). Anota <b>a qué viene</b> cada paciente (se guarda solo en la app: no cambia el Calendar ni manda avisos). ${money ? 'El costo es <b>aproximado</b>: toma 1 de cada tratamiento de la lista de precios; lo que no tiene precio queda "por definir". No es cotización.' : ''}
+    ${bl === null ? '<br>⚠ No se pudo leer Google Calendar: solo salen las citas de la app.' : ''}</div>
+    <div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${lista.length}</div><div class="t">Pacientes con cita próxima</div></div>
+      <div class="kpi ${sinTrat ? 'alerta' : ''}"><div class="v">${sinTrat}</div><div class="t">Citas sin confirmar a qué vienen</div></div>
+      ${money ? `<div class="kpi"><div class="v" style="font-size:20px">${tHi ? esc(rangoPesos(r2(tLo), r2(tHi))) : '—'}</div><div class="t">Costo aproximado de lo anotado</div></div>` : ''}</div>
+    ${tarjetas || '<div class="vacio">No hay citas próximas.</div>'}`
+}
+async function hojaPdf(k) {
+  const g = planGrupos.get(k); if (!g) return
+  await cargarJsPdf()
+  const { jsPDF } = window.jspdf, logo = await logoDataUrl(), doc = new jsPDF({ unit: 'mm', format: 'letter' })
+  const M = 16, W = 216, anchoTxt = W - 2 * M
+  let y = 14
+  if (logo) { const w = 38, h = w * logo.h / logo.w; doc.addImage(logo.url, 'PNG', M, y, w, h); y += h + 4 }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('Hoja de tratamiento · costo aproximado', M, y); y += 6
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(`${TICKET.nombre} · ${TICKET.doctor} · ${TICKET.lugar}`, M, y); y += 5
+  doc.text(`Paciente: ${g.nombre}${g.whatsapp ? ' · WhatsApp ' + fmtTel(g.whatsapp).replace('🇺🇸 ', '') : ''}`, M, y); y += 5
+  doc.text(`Preparada el ${new Intl.DateTimeFormat('es-MX', { timeZone: TZ, dateStyle: 'long' }).format(new Date())}`, M, y); y += 8
+  doc.setFont('helvetica', 'bold'); doc.text('Fecha', M, y); doc.text('Tratamiento', M + 46, y); doc.text('Aprox.', W - M, y, { align: 'right' }); y += 2; doc.line(M, y, W - M, y); y += 5
+  doc.setFont('helvetica', 'normal')
+  let lo = 0, hi = 0, hayDef = false
+  for (const c of g.citas) {
+    if (!c.def) continue
+    const e = estimadoCita({ tratamiento: c.def }); lo += e.min; hi += e.max
+    const nuevo = (t) => { if (y > 255) { doc.addPage(); y = 16 } }
+    nuevo()
+    doc.text(`${fechaMedia(ymdDe(c.inicio))} ${horaDe(c.inicio)}`, M, y)
+    const tx = doc.splitTextToSize(c.def, anchoTxt - 86)
+    doc.text(tx, M + 46, y)
+    doc.text(e.items.length ? rangoPesos(e.min, e.max) + (e.porDefinir.length ? ' + por definir' : '') : 'por definir', W - M, y, { align: 'right' })
+    y += Math.max(6, tx.length * 5); hayDef = true
+  }
+  doc.line(M, y, W - M, y); y += 6
+  doc.setFont('helvetica', 'bold'); doc.text('Costo aproximado total', M, y); doc.text(hi ? rangoPesos(r2(lo), r2(hi)) : 'por definir', W - M, y, { align: 'right' }); y += 10
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(90)
+  for (const l of doc.splitTextToSize('Costo aproximado con base en la lista de precios vigente del consultorio, con una unidad de cada tratamiento. Sujeto a la valoración del doctor; no es una cotización ni un compromiso de precio. Para registro y control del consultorio.', anchoTxt)) { doc.text(l, M, y); y += 4 }
+  const nombre = `Hoja-tratamiento-${claveN(g.nombre).replace(/[^a-z0-9]+/g, '-').slice(0, 30)}.pdf`
+  const a = document.createElement('a'); a.href = URL.createObjectURL(doc.output('blob')); a.download = nombre; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  toast('Hoja descargada (solo para registro y control)')
+}
 function tarjetaCal(c) {
   calPend.set(c.id, c)
   const paso = new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)
@@ -865,7 +990,7 @@ function tarjetaCal(c) {
         <label class="ok"><input type="radio" name="calest-${esc(c.id)}" value="asistio">✓ Asistió</label>
         <label class="no"><input type="radio" name="calest-${esc(c.id)}" value="no_asistio">No asistió</label>
         <label class="ca"><input type="radio" name="calest-${esc(c.id)}" value="cancelada">Cancelada</label></div></div>
-    <div class="acciones" style="grid-column:1/-1"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">Guardar</button></div>` : ''}</div>`
+    <div class="acciones" style="grid-column:1/-1"><button class="btn prim" data-calacc="guardar" data-id="${esc(c.id)}" type="button">Guardar</button></div>` : (!esRecordatorio(c.paciente) && rolActual !== 'asistente_virtual' ? editorTrat(c) : '')}</div>`
 }
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
@@ -899,7 +1024,7 @@ async function pintar() {
   if (seccion === 'cobros') { $('navFechas').classList.add('oculto'); await pintarCobros(); return }
   if (seccion !== 'agenda') { $('navFechas').classList.add('oculto'); await (seccion === 'trabajos' ? pintarTrabajos() : pintarInsumos()); contarAlertas(); return }
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
-  $('navFechas').classList.toggle('oculto', vista === 'pendientes')
+  $('navFechas').classList.toggle('oculto', ['pendientes', 'plan'].includes(vista))
   const verCanc = $('cCanceladas').checked
   try {
     if (vista === 'dia') {
@@ -957,6 +1082,9 @@ async function pintar() {
         return `<div class="dia ${esHoy ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))}${esHoy ? ' · hoy' : ''} <span class="cuenta">· ${visibles.length + visCal.length} cita${visibles.length + visCal.length === 1 ? '' : 's'}${esHoy ? ' por venir' : ''}</span></h3>
           <div class="resumen-libre">${hd.libres} libre${hd.libres === 1 ? '' : 's'}</div>${avisoFuera(hd.fuera)}${hd.html}</div>`
       }).join('')}</div>`
+    } else if (vista === 'plan') {
+      cont.innerHTML = '<div class="vacio">Leyendo las citas próximas y Google Calendar… (unos segundos)</div>'
+      cont.innerHTML = await htmlPlan()
     } else {
       const manana = sumaDias(hoyClinica(), 1)
       citasCache = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
@@ -1053,7 +1181,7 @@ function citasDeCalendar(bloques, citasApp) {
     return tels.size === 1 ? [...tels][0] : ''
   }
   return (bloques || []).filter((b) => !yaEsCita(b, propios)).map((b, i) => ({
-    id: 'cal' + i, es_cal: true, uid: b.uid, fin: b.fin, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeTexto(b.titulo) || telDeCatalogo(b.titulo),
+    id: 'cal' + i, es_cal: true, uid: b.uid, fin: b.fin, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', plan: PLAN.get(b.uid + '#' + b.inicio)?.tratamiento || '', whatsapp: b.telefono || telDeTexto(b.titulo) || telDeCatalogo(b.titulo),
     inicio: b.inicio, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar',
   })).sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
 }
@@ -1327,6 +1455,10 @@ $('contenido').addEventListener('click', (e) => {
   if (kc) { e.stopPropagation(); abrirCobroDeCita(kc.dataset.kcita); return }
   const kb = e.target.closest('[data-cob]')
   if (kb) { abrirCobro(kb.dataset.cob); return }
+  const gp = e.target.closest('[data-planid]')
+  if (gp) { e.stopPropagation(); guardarPlan(gp.dataset.planid); return }
+  const hp = e.target.closest('[data-hojapdf]')
+  if (hp) { e.stopPropagation(); hojaPdf(hp.dataset.hojapdf).catch((er) => toast('No se pudo generar la hoja: ' + er.message)); return }
   const accC = e.target.closest('[data-calacc]')
   if (accC) { e.stopPropagation(); marcarCitaDeCalendar(accC.dataset.id, accC.dataset.calacc); return }
   const acc = e.target.closest('[data-accion]')
@@ -1861,7 +1993,7 @@ async function calendarRango(desde, hastaExcl) {
 function calSoloCitas(bloques, citasApp, desde, hastaExcl) {
   const enApp = detectorEnApp(citasApp), a = new Date(inicioDiaUTC(desde)).getTime(), z = new Date(inicioDiaUTC(hastaExcl)).getTime()
   return bloques.filter((b) => { const t = new Date(b.inicio).getTime(); return t >= a && t < z && !esRecordatorio(b.titulo) && new Date(b.fin) - new Date(b.inicio) <= 8 * 3600e3 && !enApp(b) })
-    .map((b) => ({ id: 'cal:' + b.uid + b.inicio, es_cal: true, uid: b.uid, paciente: b.titulo || '(sin título)', tratamiento: sugerirTrat(b.titulo).join(', '), whatsapp: b.telefono || '',
+    .map((b) => ({ id: 'cal:' + b.uid + b.inicio, es_cal: true, uid: b.uid, paciente: b.titulo || '(sin título)', tratamiento: PLAN.get(b.uid + '#' + b.inicio)?.tratamiento || sugerirTrat(b.titulo).join(', '), plan: PLAN.get(b.uid + '#' + b.inicio)?.tratamiento || '', whatsapp: b.telefono || '',
       inicio: b.inicio, fin: b.fin, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar' }))
 }
 // Tasa de ocupación por mes: horas agendadas (citas no canceladas de la app + citas solo de Calendar) entre las horas de horario del mes completo.
@@ -2702,7 +2834,8 @@ async function entrar() {
   rolActual = rol; ingCal = null; ocMes = null
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('bBloq').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
-  await cargarBloqueos()
+  $('tabPlan').classList.toggle('oculto', rol === 'asistente_virtual')
+  await cargarBloqueos(); await cargarPlan()
   $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   await revisarPaseDeLista(); fecha = fechaInicial()
