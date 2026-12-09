@@ -200,6 +200,8 @@
   @media (max-width:760px) { .campo-tel { grid-column:1 / -1; } }
   .tel-pais select { width:auto; flex:none; padding-left:8px; padding-right:4px; }
   .tel-pais input { flex:1; min-width:0; }
+  .previo { grid-column:1 / -1; background:#F1F8FA; border-left:3px solid var(--cian); border-radius:6px; padding:6px 10px; font-size:13px; line-height:1.35; }
+  .previo small { color:var(--gris); }
   .k-fila { display:grid; grid-template-columns:1fr auto 84px auto; gap:6px 8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--linea); }
   .k-fila .k-n { grid-column:1 / -1; font-weight:600; }
   .k-fila .k-q { display:flex; align-items:center; gap:8px; } .k-fila .k-q .btn { padding:4px 10px; }
@@ -560,7 +562,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.21.0', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.21.1', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -822,6 +824,7 @@ function tarjeta(c, conAcciones = false) {
     <div class="der"><span class="eti e-${esc(c.estado)}">${esc(ESTADOS[c.estado])}</span>${c.trabajos_sin_llegar > 0 && ACTIVAS.includes(c.estado) ? '<span class="eti t-alerta">Trabajo de lab sin llegar</span>' : ''}</div>
     ${filaAvisos(c)}
     ${filaCobroCita(c)}
+    ${filaPrevio(c)}
     ${ACTIVAS.includes(c.estado) && new Date(c.inicio).getTime() < Date.now() && rolActual !== 'asistente_virtual' ? `<div class="acciones">
       <button class="btn ok" data-accion="asistio" data-id="${esc(c.id)}" type="button">✓ Asistió</button>
       <button class="btn peligro" data-accion="no_asistio" data-id="${esc(c.id)}" type="button">No asistió</button></div>` : ''}
@@ -851,7 +854,7 @@ async function pintar() {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
       const [cc, bk] = await Promise.all([cargar(fecha, sumaDias(fecha, 1)), ocupadoCalendar(fecha)])
       citasCache = cc
-      await cargarCobrosDeCitas(citasCache)
+      await cargarCobrosDeCitas(citasCache); await cargarPreciosPrevio()
       if (!catalogo.length) await cargarPacientes()
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada' || c.origen === 'calendar')   // las canceladas que venían de Calendar se quedan a la vista, marcadas
@@ -862,7 +865,7 @@ async function pintar() {
       if (pendientesPase.porDia?.[fecha]) vis.sort((x, y) => (ACTIVAS.includes(y.estado) - ACTIVAS.includes(x.estado)) || (x.inicio < y.inicio ? -1 : 1))   // primero las que falta marcar
       const todas = [...vis, ...delCal]
       if (!pendientesPase.porDia?.[fecha]) todas.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
-      const detalle = `<div class="seccion">Detalle de las citas (${todas.length})</div>
+      const detalle = `<div class="seccion">Detalle de las citas (${todas.length})</div>${previoDelDia(todas)}
         ${todas.length ? `<div class="lista">${todas.map((c) => (c.es_cal ? tarjetaCal(c) : tarjeta(c))).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
       const horario = `${avisoCal(bk)}${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
         ${avisoFuera(hd.fuera)}${hd.html}`
@@ -905,6 +908,7 @@ async function pintar() {
     } else {
       const manana = sumaDias(hoyClinica(), 1)
       citasCache = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
+      await cargarCobrosDeCitas(citasCache); await cargarPreciosPrevio()
       const sinAviso = citasCache.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido')
       const sinConf = citasCache.filter((c) => c.estado !== 'confirmada' && !sinAviso.includes(c))
       const conf = citasCache.filter((c) => c.estado === 'confirmada')
@@ -1860,6 +1864,37 @@ async function cargarCobrosDeCitas(citas) {
     const { data } = await sb.from('v_cobros').select('id, cita_id, folio, estado, total, pagado, saldo').in('cita_id', citas.map((c) => c.id))
     for (const r of data || []) if (r.estado !== 'anulado') cobPorCita.set(r.cita_id, r)
   } catch { /* solo informativo */ }
+}
+// Previo de cobro (citas de hoy y mañana): rango del precio de lo marcado en la cita, con los conceptos de la lista de precios marcados "estimar".
+// Es aproximado: 1 unidad de cada tratamiento; lo que no tiene concepto estimable queda "por definir".
+async function cargarPreciosPrevio() { if (rolActual === 'asistente_virtual') return; try { await cargarPrecios() } catch { /* sin previo */ } }
+const rangoPesos = (lo, hi) => lo === hi ? pesos(lo) : `${pesos(lo)} – ${pesos(hi)}`
+function estimadoCita(c) {
+  const partes = String(c.tratamiento || '').split(',').map((x) => x.trim()).filter(Boolean).map((t) => ANTES_TRAT[t.toLowerCase()] || t)
+  const items = [], porDefinir = []
+  let min = 0, max = 0
+  for (const t of partes) {
+    const g = preciosCache.filter((q) => q.estimar && q.grupo === t)
+    if (!g.length) { porDefinir.push(t); continue }
+    const lo = Math.min(...g.map((q) => Number(q.precio))), hi = Math.max(...g.map((q) => Number(q.precio)))
+    min += lo; max += hi; items.push({ t, lo, hi })
+  }
+  return { items, porDefinir, min, max, hay: partes.length > 0 }
+}
+const aplicaPrevio = (c) => rolActual !== 'asistente_virtual' && !c.es_cal && preciosCache.length && ACTIVAS.includes(c.estado)
+  && [hoyClinica(), sumaDias(hoyClinica(), 1)].includes(ymdDe(c.inicio)) && !cobPorCita.has(c.id)
+function filaPrevio(c) {
+  if (!aplicaPrevio(c)) return ''
+  const e = estimadoCita(c)
+  if (!e.hay) return '<div class="previo">Previo de cobro: la cita no tiene tratamiento anotado, no hay estimado.</div>'
+  return `<div class="previo">Previo: ${[...e.items.map((i) => `${esc(i.t)} ${esc(rangoPesos(i.lo, i.hi))}`), ...e.porDefinir.map((t) => `${esc(t)} por definir`)].join(' · ')}
+    ${e.items.length ? `<br><b>Aprox. ${esc(rangoPesos(e.min, e.max))}</b>${e.porDefinir.length ? ' + lo que quede por definir' : ''} <small>(1 de cada tratamiento; el cobro final puede variar)</small>` : ''}</div>`
+}
+function previoDelDia(citas) {
+  const con = citas.filter(aplicaPrevio).map(estimadoCita).filter((e) => e.items.length)
+  if (!con.length) return ''
+  const lo = con.reduce((a, e) => a + e.min, 0), hi = con.reduce((a, e) => a + e.max, 0)
+  return `<div class="previo">Previo de cobro del día: aprox. <b>${esc(rangoPesos(lo, hi))}</b> <small>(${con.length} cita${con.length === 1 ? '' : 's'} con estimado; es aproximado)</small></div>`
 }
 function filaCobroCita(c) {
   if (rolActual === 'asistente_virtual' || c.es_cal) return ''
