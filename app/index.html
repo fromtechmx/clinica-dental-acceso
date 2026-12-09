@@ -501,8 +501,8 @@
   <option value="Modelos de estudio">
 </datalist>
 <datalist id="lTrat">
-  <option value="Valoración"><option value="Limpieza dental"><option value="Resina"><option value="Extracción">
-  <option value="Endodoncia"><option value="Blanqueamiento"><option value="Revisión de brackets"><option value="Colocación de brackets">
+  <option value="Valoración"><option value="Limpieza dental"><option value="Obturación"><option value="Extracción">
+  <option value="Curación"><option value="Blanqueamiento"><option value="Revisión de brackets"><option value="Colocación de brackets">
   <option value="Prótesis"><option value="Urgencia">
 </datalist>
 
@@ -514,7 +514,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.20.9', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.20.10', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -526,17 +526,18 @@ const CATEGORIAS = [
   { k: 'limpieza', n: 'Limpieza', c: '#0088B8', re: /limpieza|profilax/i },
   { k: 'cirugia', n: 'Extracción y urgencia', c: '#E06808', re: /extrac|cirug|urgen|muela del juicio/i },
   { k: 'orto', n: 'Ortodoncia', c: '#882890', re: /orto|bracket|alinead|retenedor|aparato/i },
-  { k: 'operatoria', n: 'Resina y endodoncia', c: '#38A020', re: /resina|endodon|curaci|caries|obtura|nervio/i },
+  { k: 'operatoria', n: 'Obturación y curación', c: '#38A020', re: /resina|endodon|curaci|caries|obtura|nervio/i },
   { k: 'estetica', n: 'Estética y prótesis', c: '#C2407A', re: /blanque|carilla|pr[oó]tesis|corona|puente|incrust/i },
   { k: 'valoracion', n: 'Valoración', c: '#A88A00', re: /valora|consulta|revisi[oó]n|diagn/i },
 ]
 const SIN_CAT = { k: 'otro', n: 'Otro / sin anotar', c: '#8A979C' }
 // Con varios tratamientos, el color de la cita sigue al primero de la lista
 const categoria = (t) => { const p = String(t || '').split(',')[0]; return CATEGORIAS.find((x) => x.re.test(p)) || SIN_CAT }
-const TRATAMIENTOS = ['Valoración', 'Limpieza dental', 'Resina', 'Extracción', 'Endodoncia', 'Blanqueamiento',
+const TRATAMIENTOS = ['Valoración', 'Limpieza dental', 'Obturación', 'Extracción', 'Curación', 'Blanqueamiento',
   'Revisión de brackets', 'Colocación de brackets', 'Prótesis', 'Urgencia']
 function ponerTratamientos(valor) {
-  const partes = String(valor || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const ANTES = { resina: 'Obturación', endodoncia: 'Curación' }   // nombres anteriores de las opciones
+  const partes = String(valor || '').split(',').map((s) => s.trim()).filter(Boolean).map((p) => ANTES[p.toLowerCase()] || p)
   const conocidos = new Set(TRATAMIENTOS.map((t) => t.toLowerCase()))
   $('cTratChecks').innerHTML = TRATAMIENTOS.map((t, i) => `<label><input type="checkbox" value="${esc(t)}" ${partes.some((p) => p.toLowerCase() === t.toLowerCase()) ? 'checked' : ''}>${esc(t)}<i style="background:${categoria(t).c}"></i></label>`).join('')
   $('cTratOtro').value = partes.filter((p) => !conocidos.has(p.toLowerCase())).join(', ')
@@ -738,8 +739,8 @@ const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horar
 
 const calPend = new Map()   // citas de Calendar mostradas ahora, por si se marcan
 // Tratamiento sugerido a partir del título de Calendar (solo si el título lo dice; si no, queda por elegir)
-const SUGERIR_TRAT = [[/limpieza|profilax/i, 'Limpieza dental'], [/resina|curaci|caries/i, 'Resina'], [/extrac|muela del juicio/i, 'Extracción'],
-  [/endodon|nervio/i, 'Endodoncia'], [/blanque/i, 'Blanqueamiento'], [/colocaci[oó]n.*bracket|bracket.*colocaci/i, 'Colocación de brackets'],
+const SUGERIR_TRAT = [[/limpieza|profilax/i, 'Limpieza dental'], [/resina|obtura|caries/i, 'Obturación'], [/extrac|muela del juicio/i, 'Extracción'],
+  [/endodon|nervio|curaci/i, 'Curación'], [/blanque/i, 'Blanqueamiento'], [/colocaci[oó]n.*bracket|bracket.*colocaci/i, 'Colocación de brackets'],
   [/bracket|orto/i, 'Revisión de brackets'], [/pr[oó]tesis|corona|puente/i, 'Prótesis'], [/urgen/i, 'Urgencia'], [/valora|consulta|revisi[oó]n/i, 'Valoración']]
 const sugerirTrat = (t) => [...new Set(SUGERIR_TRAT.filter(([re]) => re.test(t || '')).map(([, n]) => n))]
 function tarjetaCal(c) {
