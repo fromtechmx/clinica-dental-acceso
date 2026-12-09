@@ -572,7 +572,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.22.1', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.23.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1263,6 +1263,16 @@ async function cambiarEstado(id, estado) {
 }
 
 // ---------- Eventos ----------
+$('contenido').addEventListener('change', async (e) => {   // meta de ingreso (solo el doctor)
+  const i = e.target.closest?.('[data-meta]')
+  if (!i || rolActual !== 'doctor') return
+  const v = i.value.replace(/[$,\s]/g, '')
+  if (v && !/^\d+(\.\d{1,2})?$/.test(v)) { i.style.borderColor = 'var(--rojo)'; toast('Escribe solo el monto, por ejemplo 40000'); return }
+  const { data: { user } } = await sb.auth.getUser()
+  const { error } = await sb.from('metas_ingreso').upsert({ tipo: i.dataset.meta, monto: Number(v || 0), actualizado_por: user?.email || '', actualizado_en: new Date().toISOString() }, { onConflict: 'tipo' })
+  if (error) { toast('No se pudo guardar la meta: ' + error.message); return }
+  toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
+})
 $('contenido').addEventListener('click', (e) => {
   const accT = e.target.closest('[data-acct]')
   if (accT) { e.stopPropagation(); accionTrabajo(accT.dataset.id, accT.dataset.acct); return }
@@ -1286,6 +1296,12 @@ $('contenido').addEventListener('click', (e) => {
   if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
   if (per) { periodo = per.dataset.periodo; pintar(); return }
+  const ic = e.target.closest('[data-ingcal]')
+  if (ic) {
+    ic.disabled = true; ic.textContent = 'Leyendo Calendar… (unos segundos)'
+    cargarIngresoCalendar().then(() => pintarIndicadores()).catch((err) => { toast(err.message || 'No se pudo leer Calendar'); pintarIndicadores() })
+    return
+  }
   const dia = e.target.closest('[data-dia]')
   if (dia) { fecha = dia.dataset.dia; vista = 'dia'; pintar(); return }
   const item = e.target.closest('[data-id]')
@@ -1920,29 +1936,114 @@ function filaCobroCita(c) {
 }
 
 // --- Lista de cobros ---
-// Ingreso estimado: cobrado real + lo que se espera de las citas ya agendadas (rango por tratamiento anotado), por semana / mes / año.
-// Solo cuenta citas que ya existen en la app: lo que falta por agendar no está incluido, así que el año se va llenando con el tiempo.
-async function ingresoPosible() {
+// ---- Avance, metas, proyección e histórico de ingresos (solo recepción y doctor) ----
+// Real = pagos de la app + ingresos históricos cargados. Estimado = tratamientos anotados × lista de precios; nunca se mezclan.
+// Calendar se lee solo por título (lo autorizado) y solo cuando se pide con el botón: no se descarga en cada visita.
+let ingCal = null   // { en, futuro: [{inicio, trat, fuente}], meses: [{clave, real, n, lo, hi, total}], dup, sinTratFuturo }
+const nombreMes = (clave) => new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', month: 'short', year: 'numeric' }).format(new Date(clave + '-15T12:00:00Z'))
+const barraIng = (n, v, mx, txt) => `<div class="barra-fila"><div>${esc(n)}</div><div class="riel"><div class="llena" style="width:${Math.min(100, Math.round(v / (mx || 1) * 100))}%"></div></div><div class="val">${esc(txt)}</div></div>`
+const sumaEst = (items) => { const es = items.map((i) => estimadoCita({ tratamiento: i.trat })).filter((e) => e.items.length); return { n: es.length, lo: r2(es.reduce((a, e) => a + e.min, 0)), hi: r2(es.reduce((a, e) => a + e.max, 0)) } }
+function periodosIngreso() {
   const hoy = hoyClinica(), dow = (new Date(hoy + 'T12:00:00Z').getUTCDay() + 6) % 7   // lunes = 0
   const a = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7))
-  const per = [
-    { t: 'Esta semana', ini: sumaDias(hoy, -dow), fin: sumaDias(hoy, 6 - dow) },
-    { t: 'Este mes', ini: hoy.slice(0, 8) + '01', fin: `${hoy.slice(0, 8)}${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}` },
-    { t: 'Este año', ini: `${a}-01-01`, fin: `${a}-12-31` }]
-  const [rc, rp] = await Promise.all([
-    sb.from('citas').select('id, inicio, estado, tratamiento').gte('inicio', new Date().toISOString()).lt('inicio', inicioDiaUTC(sumaDias(per[2].fin, 1))).in('estado', ACTIVAS).limit(3000),
-    sb.from('pagos').select('monto, fecha').gte('fecha', inicioDiaUTC(per[2].ini)).eq('anulado', false).limit(10000)])
-  if (rc.error) throw rc.error
-  if (rp.error) throw rp.error
-  const filas = per.map((p) => {
-    const cit = (rc.data || []).filter((c) => ymdDe(c.inicio) <= p.fin), est = cit.map(estimadoCita).filter((e) => e.items.length)
-    const lo = r2(est.reduce((s, e) => s + e.min, 0)), hi = r2(est.reduce((s, e) => s + e.max, 0))
-    const cobrado = r2((rp.data || []).filter((x) => ymdDe(x.fecha) >= p.ini && ymdDe(x.fecha) <= p.fin).reduce((s, x) => s + Number(x.monto), 0))
-    return `<tr><td>${esc(p.t)}</td><td><b>${esc(pesos(cobrado))}</b></td><td>${est.length ? esc(rangoPesos(lo, hi)) : '—'}</td><td>${est.length} de ${cit.length}</td></tr>`
+  return [
+    { tipo: 'semana', t: 'Esta semana', ini: sumaDias(hoy, -dow), fin: sumaDias(hoy, 6 - dow) },
+    { tipo: 'mes', t: 'Este mes', ini: hoy.slice(0, 8) + '01', fin: `${hoy.slice(0, 8)}${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}` },
+    { tipo: 'anio', t: 'Este año', ini: `${a}-01-01`, fin: `${a}-12-31` }]
+}
+async function panelAvance() {
+  const per = periodosIngreso(), ahora = Date.now()
+  const [rm, rp, rh] = await Promise.all([
+    sb.from('metas_ingreso').select('tipo, monto'),
+    sb.from('pagos').select('monto, fecha').gte('fecha', inicioDiaUTC(per[2].ini)).eq('anulado', false).limit(10000),
+    sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', per[2].ini).eq('anulado', false).limit(10000)])
+  for (const x of [rm, rp, rh]) if (x.error) throw x.error
+  const metas = Object.fromEntries((rm.data || []).map((x) => [x.tipo, Number(x.monto)]))
+  let futuro
+  if (ingCal) futuro = ingCal.futuro
+  else {
+    const rc = await sb.from('citas').select('id, inicio, estado, tratamiento').gte('inicio', new Date().toISOString()).lt('inicio', inicioDiaUTC(sumaDias(per[2].fin, 1))).in('estado', ACTIVAS).limit(3000)
+    if (rc.error) throw rc.error
+    futuro = (rc.data || []).map((c) => ({ inicio: c.inicio, trat: c.tratamiento, fuente: 'app' }))
+  }
+  const esDoctor = rolActual === 'doctor'
+  const tarjetas = per.map((p) => {
+    const real = r2((rp.data || []).filter((x) => { const d = ymdDe(x.fecha); return d >= p.ini && d <= p.fin }).reduce((a, x) => a + Number(x.monto), 0)
+      + (rh.data || []).filter((x) => x.fecha >= p.ini && x.fecha <= p.fin).reduce((a, x) => a + Number(x.monto), 0))
+    const meta = metas[p.tipo] || 0
+    const e = sumaEst(futuro.filter((x) => ymdDe(x.inicio) <= p.fin && new Date(x.inicio).getTime() > ahora))
+    const lo = r2(real + e.lo), hi = r2(real + e.hi)
+    const pm = (v) => Math.round(v / meta * 100)
+    return `<div class="panel"><h4>${esc(p.t)}</h4>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><span class="det">Meta:</span>
+        ${esDoctor ? `<input data-meta="${p.tipo}" inputmode="decimal" value="${meta || ''}" placeholder="Fijar meta $" maxlength="12" style="width:140px" aria-label="Meta ${esc(p.t.toLowerCase())}">` : `<b>${meta ? esc(pesos(meta)) : 'sin meta'}</b>`}</div>
+      ${meta ? barraIng('Avance', real, meta, `${pm(real)}%`) : ''}
+      <div class="det">Cobrado (app + histórico cargado): <b>${esc(pesos(real))}</b>${meta ? ` · falta ${esc(pesos(Math.max(meta - real, 0)))}` : ''}</div>
+      <div class="det">Agendado por cobrar${ingCal ? ' (app + Calendar)' : ' (solo citas de la app)'}: <b>${e.n ? esc(rangoPesos(e.lo, e.hi)) : '—'}</b> <small>(${e.n} cita${e.n === 1 ? '' : 's'} con estimado)</small></div>
+      <div class="det">Proyección al cierre: <b>${e.n ? esc(rangoPesos(lo, hi)) : esc(pesos(real))}</b>${meta && e.n ? ` <small>(${lo === hi ? pm(lo) + '%' : pm(lo) + '–' + pm(hi) + '%'} de la meta)</small>` : ''}</div></div>`
   }).join('')
-  return `<div class="panel"><h4>Ingreso · semana / mes / año</h4>
-    <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:13px"><thead><tr style="text-align:left;color:var(--gris)"><th>Periodo</th><th>Cobrado</th><th>Por cobrar (estimado)</th><th>Citas con estimado</th></tr></thead><tbody>${filas}</tbody></table>
-    <div class="det" style="font-size:12px;margin-top:6px">Es aproximado, no es ingreso confirmado: toma 1 de cada tratamiento anotado en las citas ya agendadas que faltan por atender en el periodo. Las citas sin tratamiento anotado o con tratamiento "por definir" (prótesis, urgencia, ortodoncia) no suman, y lo que aún no se agenda tampoco; por eso el mes y el año se van llenando con el tiempo.</div></div>`
+  const pie = ingCal
+    ? `<div class="det" style="font-size:12px;margin-top:6px">Calendar leído a las ${esc(new Intl.DateTimeFormat('es-MX', { timeZone: TZ, timeStyle: 'short' }).format(new Date(ingCal.en)))} ${ingCal.dup ? `${ingCal.dup} evento${ingCal.dup === 1 ? '' : 's'} de Calendar ya ${ingCal.dup === 1 ? 'era' : 'eran'} cita${ingCal.dup === 1 ? '' : 's'} de la app y no se cuenta${ingCal.dup === 1 ? '' : 'n'} dos veces. ` : ''}${ingCal.sinTratFuturo ? `${ingCal.sinTratFuturo} cita${ingCal.sinTratFuturo === 1 ? '' : 's'} futura${ingCal.sinTratFuturo === 1 ? '' : 's'} sin estimado (sin tratamiento reconocible en el título, o "por definir") no suman. ` : ''}<button type="button" class="btn" style="padding:4px 10px;font-size:12px" data-ingcal="1">Actualizar</button></div>`
+    : `<div style="margin-top:6px"><button type="button" class="btn" data-ingcal="1">Incluir Calendar: histórico y proyección</button><div class="det" style="font-size:12px;margin-top:4px">Lee los eventos del Calendar del doctor (solo título, nada más) de los últimos 12 meses y hasta fin de año. Tarda unos segundos.</div></div>`
+  return `<div class="nota"><b>Avance y proyección</b> · es aproximado, no es ingreso confirmado. La proyección suma lo cobrado más 1 de cada tratamiento reconocido en las citas que faltan; las citas sin tratamiento, o "por definir" (prótesis, urgencia, ortodoncia), no suman, y lo que aún no se agenda tampoco.</div>${tarjetas}${pie}`
+}
+async function cargarIngresoCalendar() {
+  await cargarPrecios()
+  const hoy = hoyClinica(), a = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7)), meses = []
+  for (let i = -11; ; i++) {
+    const d = new Date(Date.UTC(a, m - 1 + i, 1)), y = d.getUTCFullYear(), mm = d.getUTCMonth() + 1
+    if (y > a) break
+    const clave = `${y}-${String(mm).padStart(2, '0')}`
+    meses.push({ clave, desde: clave + '-01', hasta: `${clave}-${String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0')}` })
+  }
+  const bloques = []
+  for (let i = 0; i < meses.length; i += 4) {   // de 4 en 4 para no saturar la función
+    const lote = await Promise.all(meses.slice(i, i + 4).map((x) => ocupadoCalendar(x.desde, x.hasta)))
+    if (lote.some((l) => l === null)) throw new Error('No se pudo leer Google Calendar. Inténtalo de nuevo en un momento.')
+    lote.forEach((l) => bloques.push(...l))
+  }
+  const ini = inicioDiaUTC(meses[0].desde), fin = inicioDiaUTC(sumaDias(meses.at(-1).hasta, 1))
+  const [rc, rv, rp, rh] = await Promise.all([
+    sb.from('citas').select('id, inicio, estado, tratamiento, paciente, whatsapp, calendar_event_id').gte('inicio', ini).lt('inicio', fin).limit(5000),
+    sb.from('v_cobros').select('cita_id, estado').gte('creado_en', ini).limit(5000),
+    sb.from('pagos').select('monto, fecha').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).limit(10000),
+    sb.from('ingresos_historicos').select('monto, fecha').gte('fecha', meses[0].desde).lte('fecha', meses.at(-1).hasta).eq('anulado', false).limit(10000)])
+  for (const x of [rc, rv, rp, rh]) if (x.error) throw x.error
+  const citasApp = rc.data || [], conCobro = new Set((rv.data || []).filter((x) => x.estado !== 'anulado' && x.cita_id).map((x) => x.cita_id))
+  const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
+  const yaEnApp = (b) => yaEsCita(b, propios) || citasApp.some((c) => Math.abs(new Date(c.inicio) - new Date(b.inicio)) < 5 * 60000
+    && ((b.telefono && c.whatsapp && b.telefono === c.whatsapp) || (claveN(c.paciente).split(' ')[0].length >= 3 && claveN(c.paciente).split(' ')[0] === claveN(b.titulo).split(' ')[0])))
+  const ahora = Date.now(), items = []
+  let dup = 0
+  for (const c of citasApp) {
+    if (conCobro.has(c.id)) continue
+    const t = new Date(c.inicio).getTime()
+    if ((t <= ahora && c.estado === 'asistio') || (t > ahora && ACTIVAS.includes(c.estado))) items.push({ inicio: c.inicio, trat: c.tratamiento, fuente: 'app' })
+  }
+  for (const b of bloques) {
+    if (esRecordatorio(b.titulo) || new Date(b.fin) - new Date(b.inicio) > 8 * 3600 * 1000) continue   // avisos internos y eventos de todo el día no son citas
+    if (yaEnApp(b)) { dup++; continue }
+    items.push({ inicio: b.inicio, trat: sugerirTrat(b.titulo).join(', '), fuente: 'calendar' })
+  }
+  const futuro = items.filter((x) => new Date(x.inicio).getTime() > ahora)
+  const sinTratFuturo = futuro.filter((x) => !estimadoCita({ tratamiento: x.trat }).items.length).length
+  const porMes = meses.map((x) => {
+    const mi = items.filter((i) => new Date(i.inicio).getTime() <= ahora && ymdDe(i.inicio).slice(0, 7) === x.clave)
+    const e = sumaEst(mi)
+    const real = r2((rp.data || []).filter((p) => ymdDe(p.fecha).slice(0, 7) === x.clave).reduce((s, p) => s + Number(p.monto), 0)
+      + (rh.data || []).filter((p) => p.fecha.slice(0, 7) === x.clave).reduce((s, p) => s + Number(p.monto), 0))
+    return { clave: x.clave, real, n: e.n, lo: e.lo, hi: e.hi, total: mi.length }
+  }).filter((x) => x.clave <= hoy.slice(0, 7))
+  ingCal = { en: Date.now(), futuro, meses: porMes, dup, sinTratFuturo }
+}
+function panelHistorico() {
+  if (!ingCal) return ''
+  const f = ingCal.meses, sum = (k) => r2(f.reduce((s, x) => s + x[k], 0))
+  return `<div class="panel"><h4>Histórico mensual · últimos 12 meses</h4>
+    <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--gris)"><th>Mes</th><th>Real</th><th>Estimado (Calendar)</th><th>Con trat.</th></tr></thead><tbody>
+    ${f.map((x) => `<tr><td>${esc(nombreMes(x.clave))}</td><td>${x.real ? '<b>' + esc(pesos(x.real)) + '</b>' : '—'}</td><td>${x.n ? esc(rangoPesos(x.lo, x.hi)) : '—'}</td><td>${x.n} de ${x.total}</td></tr>`).join('')}
+    <tr style="border-top:1px solid #ddd"><td><b>Total</b></td><td><b>${sum('real') ? esc(pesos(sum('real'))) : '—'}</b></td><td>${sum('n') ? esc(rangoPesos(sum('lo'), sum('hi'))) : '—'}</td><td>${sum('n')} de ${sum('total')}</td></tr></tbody></table>
+    <div class="det" style="font-size:12px;margin-top:8px"><b>Real</b> = pagos registrados en la app + ingresos históricos cargados de registros del consultorio. <b>Estimado</b> = tratamiento reconocido en el título de eventos de Calendar que ya pasaron (más citas de la app marcadas "Asistió" sin cobro) × lista de precios. Son cosas distintas y no se suman: el estimado puede incluir inasistencias y cancelaciones que no se marcaron, y no distingue descuentos ni precios anteriores a 2026.</div></div>`
 }
 // Bloque de dinero de Indicadores (solo recepción y doctor): tarjetas del periodo elegido, tabla semana/mes/año, cobrado por día, por forma de pago y por tipo.
 async function bloqueIngresos(r, citas, filasDias, ahora) {
@@ -1951,7 +2052,7 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
   const [rp, rv, tabla] = await Promise.all([
     sb.from('pagos').select('monto, forma, fecha, cobro_id').gte('fecha', ini).lt('fecha', fin).eq('anulado', false).limit(5000),
     sb.from('v_cobros').select('id, estado').gte('creado_en', ini).lt('creado_en', fin).limit(2000),
-    ingresoPosible().catch(() => '')])
+    panelAvance().catch((e) => `<div class="nota">No se pudo calcular el avance: ${esc(e.message)}</div>`)])
   if (rp.error) throw rp.error
   if (rv.error) throw rv.error
   const pagos = rp.data || [], cobIds = (rv.data || []).filter((x) => x.estado !== 'anulado').map((x) => x.id)
@@ -1962,8 +2063,10 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
     conc = rc.data || []
   }
   const cobrado = r2(pagos.reduce((s, x) => s + Number(x.monto), 0)), nCob = new Set(pagos.map((x) => x.cobro_id)).size
-  const est = citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_cal && new Date(c.inicio).getTime() > ahora).map(estimadoCita).filter((e) => e.items.length)
-  const lo = r2(est.reduce((s, e) => s + e.min, 0)), hi = r2(est.reduce((s, e) => s + e.max, 0))
+  const estP = ingCal   // con Calendar leído, el estimado incluye también sus citas futuras (sin duplicar las de la app)
+    ? sumaEst(ingCal.futuro.filter((x) => ymdDe(x.inicio) >= r.desde && ymdDe(x.inicio) < r.hasta && new Date(x.inicio).getTime() > ahora))
+    : sumaEst(citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_cal && new Date(c.inicio).getTime() > ahora).map((c) => ({ trat: c.tratamiento })))
+  const est = { length: estP.n }, lo = estP.lo, hi = estP.hi
   const porDiaP = {}; for (const x of pagos) { const d = ymdDe(x.fecha); porDiaP[d] = r2((porDiaP[d] || 0) + Number(x.monto)) }
   const dias = [...new Set([...(periodo.startsWith('semana') ? filasDias.map((f) => f.d) : []), ...Object.keys(porDiaP)])].sort()
   const maxD = Math.max(1, ...dias.map((d) => porDiaP[d] || 0))
@@ -1981,7 +2084,8 @@ async function bloqueIngresos(r, citas, filasDias, ahora) {
       <div class="det" style="margin-top:8px">Por forma de pago: ${porForma}</div></div>
     <div class="panel"><h4>Por tipo de tratamiento · ${esc(r.nombre.toLowerCase())}</h4>
       ${listaT.length ? listaT.map(([g, v]) => barra(g, v, maxT, pesos(v))).join('') : '<div class="det" style="color:var(--gris)">Sin cobros en este periodo.</div>'}
-      <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">Suma de los conceptos de los cobros hechos en el periodo, antes de descuentos. Los cobros anulados no cuentan.</div></div>`
+      <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">Suma de los conceptos de los cobros hechos en el periodo, antes de descuentos. Los cobros anulados no cuentan.</div></div>
+    ${panelHistorico()}`
 }
 async function pintarCobros() {
   const cont = $('contenido')
@@ -2323,7 +2427,7 @@ async function entrar() {
   }
   $('quien').textContent = acc.nombre || user.email
   $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
-  rolActual = rol
+  rolActual = rol; ingCal = null
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
