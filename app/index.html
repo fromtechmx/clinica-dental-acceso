@@ -102,7 +102,7 @@
   .bloque { position:absolute; left:2px; right:2px; border-radius:6px; padding:3px 7px; overflow:hidden; font-size:12px; line-height:1.25; cursor:pointer; color:var(--navy); }
   .bloque.cita-b { border-left:4px solid var(--c); background:color-mix(in srgb, var(--c) 16%, #fff); box-shadow:0 0 0 2px #fff; }
   .bloque.cita-b.cal { white-space:normal; line-height:1.2; text-overflow:clip; }
-  .bloque.cita-b.cal { border-left-style:dashed; background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 12%, #fff) 0 8px, color-mix(in srgb, var(--c) 20%, #fff) 8px 16px); cursor:default; }
+  .bloque.cita-b.cal { cursor:default; }
   .tarjeta-cal { display:grid; grid-template-columns:70px 1fr auto; gap:8px; align-items:center; padding:8px 10px; border:1px dashed #B7C6CA; border-radius:8px; background:#FAFCFC; font-size:14px; }
   .bloque.cita-b.no_asistio { opacity:.55; text-decoration:line-through; }
   .bloque.libre { background:#fff; border:1.5px dashed #B7C6CA; color:var(--verde); font-weight:600; display:flex; align-items:center; gap:6px; }
@@ -508,7 +508,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.18.2', VERSION_FECHA = '8 dic 2026'
+const VERSION = '0.19.0', VERSION_FECHA = '8 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -647,7 +647,7 @@ const DUR_ESTANDAR = 45
 
 function leyenda() {
   const items = `${[...CATEGORIAS, SIN_CAT].map((x) => `<span><i style="background:${x.c}"></i>${esc(x.n)}</span>`).join('')}
-    <span><i class="libre"></i>Libre: toca para agendar</span><span>📅 Solo en Google Calendar</span>`
+    <span><i class="libre"></i>Libre: toca para agendar</span>`
   // En el teléfono la leyenda va plegada para dejar la pantalla al horario
   return window.innerWidth <= 760 ? `<details class="leyenda-d"><summary>Colores por tratamiento</summary><div class="leyenda">${items}</div></details>`
     : `<div class="leyenda">${items}</div>`
@@ -692,8 +692,8 @@ function horarioDia(ymd, citas, ppm, lado = false, desde = 0) {
       const m = Math.max(a, minDelDia(c.inicio)), fin = Math.min(b, minDelDia(c.inicio) + c.duracion_min)
       const cat = categoria(c.tratamiento), k = carril.get(c.id), ancho = 100 / nCarriles, h = (fin - m) * ppm - 2
       if (c.es_cal) return `<div class="bloque cita-b cal" style="--c:${cat.c};top:${(m - a) * ppm + 1}px;height:${h}px;left:calc(${k * ancho}% + 2px);right:auto;width:calc(${ancho}% - 4px)"
-        title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · solo en Google Calendar">
-        <b>${esc(horaDe(c.inicio))}</b> 📅 ${esc(c.paciente)}</div>`
+        title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · ${esc(fmtTel(c.whatsapp) || 'sin teléfono')}">
+        <b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}</div>`
       return `<div class="bloque cita-b ${esc(c.estado)}" data-id="${esc(c.id)}" style="--c:${cat.c};top:${(m - a) * ppm + 1}px;height:${h}px;left:calc(${k * ancho}% + 2px);right:auto;width:calc(${ancho}% - 4px)"
         title="${esc(horaDe(c.inicio))} · ${esc(c.paciente)} · ${esc(c.tratamiento || cat.n)} · ${esc(ESTADOS[c.estado])}">
         <b>${esc(horaDe(c.inicio))}</b> ${esc(c.paciente)}${c.estado === 'confirmada' ? ' ✓' : ''}${c.es_ficticia ? ' <span class="eti prueba">PRUEBA</span>' : ''}
@@ -728,8 +728,14 @@ const minutosTurnos = (ymd, lado) => {
   return t.length ? (lado ? Math.max(...t) : t.reduce((s, x) => s + x, 0)) : 60
 }
 
-const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => c.es_cal ? `${esc(horaDe(c.inicio))} 📅 ${esc(c.paciente)}` : `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
+const avisoFuera = (fuera) => fuera.length ? `<div class="fuera">Fuera del horario: ${fuera.map((c) => c.es_cal ? `${esc(horaDe(c.inicio))} ${esc(c.paciente)}` : `<a href="#" data-id="${esc(c.id)}">${esc(horaDe(c.inicio))} ${esc(c.paciente)}</a>`).join(', ')}</div>` : ''
 
+function tarjetaCal(c) {
+  return `<div class="cita" style="border-left-color:${categoria(c.tratamiento).c}">
+    <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
+    <div><div class="pac">${esc(c.paciente)}</div>
+      <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div></div>`
+}
 function tarjeta(c, conAcciones = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
@@ -765,6 +771,7 @@ async function pintar() {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
       const [cc, bk] = await Promise.all([cargar(fecha, sumaDias(fecha, 1)), ocupadoCalendar(fecha)])
       citasCache = cc
+      if (!catalogo.length) await cargarPacientes()
       const delCal = citasDeCalendar(bk, citasCache).filter((c) => ymdDe(c.inicio) === fecha)
       const vis = citasCache.filter((c) => verCanc || c.estado !== 'cancelada')
       const lado = true                                           // mañana y tarde lado a lado: el día cabe en una pantalla
@@ -772,11 +779,10 @@ async function pintar() {
       const ppm = ppmQueCabe(minutosTurnos(fecha, lado), 70 + (lado ? 22 : (turnosN - 1) * 30))
       const hd = horarioDia(fecha, [...citasCache, ...delCal], ppm, lado)
       if (pendientesPase.porDia?.[fecha]) vis.sort((x, y) => (ACTIVAS.includes(y.estado) - ACTIVAS.includes(x.estado)) || (x.inicio < y.inicio ? -1 : 1))   // primero las que falta marcar
-      const detalle = `<div class="seccion">Detalle de las citas (${vis.length})</div>
-        ${vis.length ? `<div class="lista">${vis.map((c) => tarjeta(c)).join('')}</div>` : `<div class="vacio">No hay citas este día${delCal.length ? ' capturadas en la app' : ''}.</div>`}
-        ${delCal.length ? `<div class="seccion">Solo en Google Calendar (${delCal.length})</div>
-          <div class="nota" style="margin-bottom:6px">Se ven tal como están escritas en Calendar. Para cambiarlas, hazlo en Calendar o con ALEX.</div>
-          <div class="lista">${delCal.map((c) => `<div class="tarjeta-cal"><b>${esc(horaDe(c.inicio))}</b><div>📅 ${esc(c.paciente)}</div><span class="det">${c.duracion_min} min</span></div>`).join('')}</div>` : ''}`
+      const todas = [...vis, ...delCal]
+      if (!pendientesPase.porDia?.[fecha]) todas.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
+      const detalle = `<div class="seccion">Detalle de las citas (${todas.length})</div>
+        ${todas.length ? `<div class="lista">${todas.map((c) => (c.es_cal ? tarjetaCal(c) : tarjeta(c))).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
       const horario = `${avisoCal(bk)}${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
         ${avisoFuera(hd.fuera)}${hd.html}`
       // En un día de pase de lista primero van las citas por marcar; si no, primero el horario
@@ -786,6 +792,7 @@ async function pintar() {
       $('tFecha').textContent = 'Semana del ' + fechaLarga(lunes)
       const [cs, bks] = await Promise.all([cargar(lunes, sumaDias(lunes, 7)), ocupadoCalendar(lunes, sumaDias(lunes, 6))])
       citasCache = cs
+      if (!catalogo.length) await cargarPacientes()
       const calSemana = citasDeCalendar(bks, citasCache)
       // Se atiende de lunes a sábado; el domingo solo aparece si tiene citas.
       // Solo lunes a sábado, y solo lo que falta: los días que ya pasaron no se muestran y hoy empieza en la hora actual.
@@ -805,13 +812,13 @@ async function pintar() {
         <div class="semana-h" style="--cols:${dias.length}">${dias.map((d) => {
         const del = citasCache.filter((c) => ymdDe(c.inicio) === d && c.estado !== 'cancelada')
         const delCalD = calSemana.filter((c) => ymdDe(c.inicio) === d)
-        if (semanaPasada) return `<div class="dia"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length} cita${del.length === 1 ? '' : 's'}</span></h3>
-          ${[...del, ...delCalD].sort((x, y) => (x.inicio < y.inicio ? -1 : 1)).map((c) => `<div class="mini ${esc(c.estado)}" ${c.es_cal ? '' : `data-id="${esc(c.id)}"`} style="border-left:4px ${c.es_cal ? 'dashed' : 'solid'} ${categoria(c.tratamiento).c}"><b>${esc(horaDe(c.inicio))}</b>${c.es_cal ? '📅 ' : ''}${esc(c.paciente)}</div>`).join('') || '<div class="det" style="font-size:12px;color:var(--gris)">—</div>'}</div>`
+        if (semanaPasada) return `<div class="dia"><h3 data-dia="${d}">${esc(fechaCorta(d))} <span class="cuenta">· ${del.length + delCalD.length} cita${del.length + delCalD.length === 1 ? '' : 's'}</span></h3>
+          ${[...del, ...delCalD].sort((x, y) => (x.inicio < y.inicio ? -1 : 1)).map((c) => `<div class="mini ${esc(c.estado)}" ${c.es_cal ? '' : `data-id="${esc(c.id)}"`} style="border-left:4px solid ${categoria(c.tratamiento).c}"><b>${esc(horaDe(c.inicio))}</b>${esc(c.paciente)}</div>`).join('') || '<div class="det" style="font-size:12px;color:var(--gris)">—</div>'}</div>`
         const esHoy = d === hoy
         const porVenir = (c) => !esHoy || minDelDia(c.inicio) + c.duracion_min > ahoraMin
         const visibles = del.filter(porVenir), visCal = delCalD.filter(porVenir)
         const hd = horarioDia(d, [...visibles, ...visCal], ppm, false, esHoy ? ahoraMin : 0)
-        return `<div class="dia ${esHoy ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))}${esHoy ? ' · hoy' : ''} <span class="cuenta">· ${visibles.length} cita${visibles.length === 1 ? '' : 's'}${visCal.length ? ` + ${visCal.length} 📅` : ''}${esHoy ? ' por venir' : ''}</span></h3>
+        return `<div class="dia ${esHoy ? 'hoy' : ''}"><h3 data-dia="${d}">${esc(fechaCorta(d))}${esHoy ? ' · hoy' : ''} <span class="cuenta">· ${visibles.length + visCal.length} cita${visibles.length + visCal.length === 1 ? '' : 's'}${esHoy ? ' por venir' : ''}</span></h3>
           <div class="resumen-libre">${hd.libres} libre${hd.libres === 1 ? '' : 's'}</div>${avisoFuera(hd.fuera)}${hd.html}</div>`
       }).join('')}</div>`
     } else {
@@ -886,8 +893,17 @@ async function ocupadoCalendar(desde, hasta = desde) {
  *  Se omiten los que ya son citas de la app (mismo evento de Calendar) para no verlos dobles. */
 function citasDeCalendar(bloques, citasApp) {
   const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
+  // Teléfono: el que trae el evento; si no trae, el del catálogo cuando el título empieza con el nombre de UNA sola persona
+  const telDeCatalogo = (titulo) => {
+    const t = claveN(titulo), tels = new Set()
+    for (const p of catalogo) {
+      const nombres = [p.nombre, ...String(p.otros_nombres || '').split(', ')].map(claveN).filter((n) => n.length >= 6)
+      if (p.telefono && nombres.some((n) => t === n || t.startsWith(n + ' '))) tels.add(p.telefono)
+    }
+    return tels.size === 1 ? [...tels][0] : ''
+  }
   return (bloques || []).filter((b) => !propios.some((id) => b.uid.startsWith(id))).map((b, i) => ({
-    id: 'cal' + i, es_cal: true, paciente: b.titulo || '(sin título en Calendar)', tratamiento: b.titulo || '',
+    id: 'cal' + i, es_cal: true, paciente: b.titulo || '(sin título)', tratamiento: b.titulo || '', whatsapp: b.telefono || telDeCatalogo(b.titulo),
     inicio: b.inicio, duracion_min: Math.max(5, Math.round((new Date(b.fin) - new Date(b.inicio)) / 60000)), estado: 'calendar',
   })).sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
 }
