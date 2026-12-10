@@ -657,7 +657,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.31.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.31.1', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -3011,11 +3011,35 @@ async function abrirCobroNuevo(datos = {}) {
   cobro = cobroNuevo(datos)
   mostrarCobro()
 }
+// Busca la bitácora abierta del paciente de una cita: mismo nombre, nombre de la bitácora al inicio del de la cita (ej. "Ruben Gutierrez (lectura por validar)"), o mismo WhatsApp.
+// Solo si hay exactamente una coincidencia; con duda o error, sigue el cobro normal.
+async function bitacoraDeCita(c) {
+  if (!puedeCobrar()) return null
+  try {
+    const r = await sb.from('v_cobros').select('id, folio, paciente, whatsapp, pagado, creado_en').eq('cuenta', 'bitacora').eq('estado', 'abierto')
+    if (r.error) return null
+    const n = claveN(c.paciente), tel = String(c.whatsapp || '').replace(/\D/g, '').slice(-10)
+    const hit = (r.data || []).filter((k) => {
+      const kn = claveN(k.paciente), kt = String(k.whatsapp || '').replace(/\D/g, '').slice(-10)
+      return kn === n || (kn.split(' ').length >= 2 && n.startsWith(kn + ' ')) || (tel.length === 10 && kt === tel)
+    })
+    return hit.length === 1 ? hit[0] : null
+  } catch { return null }
+}
 async function abrirCobroDeCita(id) {
   const k = cobPorCita.get(id)
   if (k) return abrirCobro(k.id)
   const c = citasCache.find((x) => x.id === id)
   if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  // Paciente con bitácora de brackets abierta: el pago se abona ahí (no se crea un cobro aparte).
+  const bk = await bitacoraDeCita(c)
+  if (bk) {
+    bitCuentas = [...bitCuentas.filter((x) => x.id !== bk.id), bk]
+    await abrirBit(bk.id)
+    $('bitTexto').value = ('Cita: ' + (c.tratamiento || 'brackets')).slice(0, 300)
+    toast('Tiene bitácora de brackets: el pago se abona ahí')
+    return
+  }
   const pv = PREVIO.get(c.id)
   await abrirCobroNuevo({ cita_id: c.id, paciente: c.paciente, whatsapp: c.whatsapp || null, tratamientos: c.tratamiento || '',
     notas: pv?.extra ? ('Además: ' + pv.extra).slice(0, 300) : '', costo_previo: pv?.costo ?? null })
