@@ -521,6 +521,42 @@
   </form>
 </div>
 
+<!-- Bitácora de brackets: nueva -->
+<div class="velo oculto" id="veloBitN">
+  <form class="hoja" id="fBitN">
+    <h2>Nueva bitácora de brackets</h2>
+    <div class="det" style="font-size:12px;color:var(--gris);margin-bottom:8px">Historial por paciente: eventos y abonos con su fecha. No lleva total, meses ni saldo.</div>
+    <div class="campos">
+      <div class="todo"><label for="bitnPac">Paciente</label><input id="bitnPac" list="lPacientes" required maxlength="120" autocomplete="off"></div>
+      <div><label for="bitnPais">WhatsApp</label><select id="bitnPais"><option value="+52">🇲🇽 +52</option><option value="+1">🇺🇸 +1</option></select></div>
+      <div><label for="bitnTel">Teléfono (10 dígitos)</label><input id="bitnTel" type="tel" inputmode="tel" maxlength="14"></div>
+    </div>
+    <div class="error" id="bitnError"></div>
+    <div class="pie-hoja">
+      <button class="btn" type="button" data-cerrar>Cerrar</button>
+      <button class="btn prim" type="submit">Crear bitácora</button>
+    </div>
+  </form>
+</div>
+
+<!-- Bitácora de brackets: historial de un paciente -->
+<div class="velo oculto" id="veloBit">
+  <div class="hoja">
+    <h2 id="bitTit"></h2>
+    <div class="det" id="bitResumen" style="font-size:13px;margin-bottom:8px"></div>
+    <form id="fBit" class="campos" style="margin:0 0 8px;padding:10px;border:1px dashed #B7C6CA;border-radius:8px">
+      <div><label for="bitFecha">Fecha</label><input id="bitFecha" type="date" required></div>
+      <div><label for="bitMonto">Abono $ (vacío = evento sin monto)</label><input id="bitMonto" inputmode="decimal" placeholder="0"></div>
+      <div class="todo"><label for="bitTexto">Evento / tratamiento</label><input id="bitTexto" maxlength="300" autocomplete="off"></div>
+      <div><label for="bitForma">Forma de pago</label><select id="bitForma"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option></select></div>
+      <div style="align-self:end"><button class="btn prim" type="submit" id="bitGuardar">Guardar registro</button></div>
+      <div class="error todo" id="bitError"></div>
+    </form>
+    <div id="bitLista"></div>
+    <div class="pie-hoja"><button class="btn" type="button" data-cerrar>Cerrar</button></div>
+  </div>
+</div>
+
 <!-- Bloqueos de agenda -->
 <div class="velo oculto" id="veloB">
   <form class="hoja" id="fBloq">
@@ -621,7 +657,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.30.0', VERSION_FECHA = '9 dic 2026'
+const VERSION = '0.31.0', VERSION_FECHA = '9 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1486,6 +1522,10 @@ $('contenido').addEventListener('click', (e) => {
   const kb = e.target.closest('[data-cob]')
   if (kb) { abrirCobro(kb.dataset.cob); return }
   if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
+  { const tb = e.target.closest('[data-cobtab]'); if (tb) { cobTab = tb.dataset.cobtab; pintarCobros(); return } }
+  if (e.target.closest('[data-nuevabit]')) { abrirBitNueva(); return }
+  const bt = e.target.closest('[data-bit]')
+  if (bt) { abrirBit(bt.dataset.bit); return }
   const pg = e.target.closest('[data-pguardar]')
   if (pg) { guardarPrevio(pg.dataset.pguardar); return }
   const cg = e.target.closest('[data-costoguardar]')
@@ -1570,6 +1610,103 @@ $('fCta').addEventListener('submit', async (e) => {
     conceptos: [{ concepto, cantidad: 1, precio_unitario: total, anticipo_unitario: ant }] })
   toast('Guarda la cuenta y registra el anticipo')
 })
+// ---------- Bitácora de brackets (historial por paciente, sin saldo) ----------
+// Cada paciente = una cuenta (cobro con cuenta='bitacora'). Cada renglón = fecha + texto + abono (0 si fue solo un evento).
+// Un abono es un pago real con su fecha (cuenta en caja e Indicadores); un evento sin monto no crea pago. Solo recepción y doctor.
+const fechaBit = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ymd + 'T12:00:00Z')) : ''
+let cobTab = 'trabajos'   // pestaña activa en Cobros: trabajos | brackets | consultas
+let bitCuentas = [], bitCuenta = null, bitFilas = [], bitGuardando = false
+function abrirBitNueva() {
+  $('bitnError').textContent = ''; $('bitnPac').value = ''; $('bitnTel').value = ''
+  $('veloBitN').classList.remove('oculto'); $('bitnPac').focus()
+}
+$('bitnPac').addEventListener('change', () => {   // si el paciente está en el catálogo, trae su teléfono
+  const t = claveN($('bitnPac').value), p = catalogo.find((x) => [x.nombre, ...String(x.otros_nombres || '').split(', ')].some((n) => claveN(n) === t))
+  if (p?.telefono && !$('bitnTel').value) { const x = separarTel(p.telefono); if (x) { $('bitnPais').value = x.pais; $('bitnTel').value = x.num } }
+})
+$('fBitN').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('bitnError').textContent = ''
+  const nombre = $('bitnPac').value.trim()
+  if (nombre.length < 2) { $('bitnError').textContent = 'Escribe el nombre del paciente.'; return }
+  let wa = null; const crudo = $('bitnTel').value.trim()
+  if (crudo) { const x = separarTel(crudo.startsWith('+') ? crudo : (crudo.replace(/\D/g, '').length === 10 ? $('bitnPais').value + crudo : crudo)); if (!x) { $('bitnError').textContent = 'El WhatsApp debe tener 10 dígitos.'; return } wa = x.pais + x.num }
+  const ya = bitCuentas.find((k) => claveN(k.paciente) === claveN(nombre))
+  if (ya) { $('veloBitN').classList.add('oculto'); toast('Ese paciente ya tiene bitácora: se abre la existente'); abrirBit(ya.id); return }
+  const { data: { user } } = await sb.auth.getUser()
+  const r = await sb.from('cobros').insert({ paciente: nombre, whatsapp: wa, cuenta: 'bitacora', creado_por: user?.email || '' }).select('id')
+  if (r.error || !r.data?.length) { $('bitnError').textContent = 'No se pudo crear: ' + (r.error?.message || 'sin permiso'); return }
+  $('veloBitN').classList.add('oculto'); toast('Bitácora creada')
+  await pintarCobros(); abrirBit(r.data[0].id)
+})
+async function abrirBit(id) {
+  const k = bitCuentas.find((x) => x.id === id)
+  if (!k) { toast('Recarga la lista e inténtalo de nuevo'); return }
+  bitCuenta = k; $('bitTit').textContent = k.paciente
+  $('bitFecha').value = hoyClinica(); $('bitFecha').max = hoyClinica(); $('bitMonto').value = ''; $('bitTexto').value = ''; $('bitForma').value = 'efectivo'; $('bitError').textContent = ''
+  $('veloBit').classList.remove('oculto'); await pintarBit()
+}
+async function pintarBit() {
+  const r = await sb.from('bitacora_cuenta').select('id, fecha, texto, monto, pago_id, creado_por, creado_en, pagos(anulado, anulado_motivo, forma)').eq('cobro_id', bitCuenta.id)
+    .order('fecha', { ascending: false }).order('creado_en', { ascending: false })
+  if (r.error) { $('bitLista').innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudo leer la bitácora: ${esc(r.error.message)}</div>`; return }
+  bitFilas = (r.data || []).map((f) => ({ ...f, pg: Array.isArray(f.pagos) ? f.pagos[0] : f.pagos }))
+  const vig = bitFilas.filter((f) => !f.pg?.anulado), total = r2(vig.reduce((s, f) => s + Number(f.monto), 0)), nAb = vig.filter((f) => Number(f.monto) > 0).length
+  const tel = String(bitCuenta.whatsapp || '').replace(/\D/g, '').slice(-10)
+  $('bitResumen').innerHTML = `Abonado <b>${esc(pesos(total))}</b> · ${nAb} abono${nAb === 1 ? '' : 's'} · ${bitFilas.length} registro${bitFilas.length === 1 ? '' : 's'}${tel.length === 10 ? ` · WhatsApp ${esc(tel.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3'))}` : ''}
+    <div style="font-size:11px;color:var(--gris)">Es una bitácora: no hay total, meses ni saldo. Un abono no se edita: se anula con motivo y se registra de nuevo.</div>`
+  $('bitLista').innerHTML = bitFilas.length ? bitFilas.map((f) => {
+    const abono = Number(f.monto) > 0, anul = !!f.pg?.anulado
+    return `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;padding:8px 0;border-top:1px solid #eee;font-size:13px${anul ? ';opacity:.6' : ''}">
+      <div style="white-space:nowrap"><b>${esc(fechaBit(f.fecha))}</b></div>
+      <div>${esc(f.texto || '—')}${anul ? `<div style="font-size:11px;color:var(--rojo)">Abono anulado: ${esc(f.pg.anulado_motivo || '')}</div>` : ''}
+        <div style="margin-top:4px"><button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-bittexto="${esc(f.id)}">Corregir texto</button>${abono && !anul ? ` <button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-bitanular="${esc(f.id)}">Anular abono</button>` : ''}</div></div>
+      <div style="text-align:right;white-space:nowrap"><b${anul ? ' style="text-decoration:line-through"' : ''}>${esc(pesos(Number(f.monto)))}</b>${abono ? `<div style="font-size:11px;color:var(--gris)">${esc(FORMAS[f.pg?.forma] || '')}</div>` : '<div style="font-size:11px;color:var(--gris)">sin abono</div>'}</div></div>`
+  }).join('') : '<div class="vacio">Aún no hay registros. Agrega el primero arriba.</div>'
+}
+$('fBit').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('bitError').textContent = ''
+  if (bitGuardando || !bitCuenta) return
+  const fecha = $('bitFecha').value, mt = $('bitMonto').value.replace(/[$,\s]/g, ''), texto = $('bitTexto').value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { $('bitError').textContent = 'Escribe la fecha.'; return }
+  if (fecha > hoyClinica()) { $('bitError').textContent = 'La fecha no puede ser futura.'; return }
+  if (mt && !/^\d+(\.\d{1,2})?$/.test(mt)) { $('bitError').textContent = 'El abono debe ser un monto, por ejemplo 550 o 1250.50 (déjalo vacío si fue solo un evento).'; return }
+  const monto = mt ? Number(mt) : 0
+  if (monto >= 1000000) { $('bitError').textContent = 'El monto es demasiado grande.'; return }
+  if (!(monto > 0) && !texto) { $('bitError').textContent = 'Escribe el evento o el monto del abono.'; return }
+  if (monto > 0 && !confirm(`Se registrará un abono de ${pesos(monto)} con fecha ${fechaBit(fecha)} a nombre de ${bitCuenta.paciente}.\nUn abono no se edita: si hay error, se anula con motivo.\n\n¿Guardar?`)) return
+  bitGuardando = true; $('bitGuardar').disabled = true
+  try {
+    const r = await sb.rpc('registrar_bitacora', { p_cobro: bitCuenta.id, p_fecha: fecha, p_texto: texto || null, p_monto: monto, p_forma: $('bitForma').value })
+    if (r.error) { $('bitError').textContent = 'No se pudo guardar: ' + r.error.message; return }
+    $('bitMonto').value = ''; $('bitTexto').value = ''
+    toast(monto > 0 ? `Abono de ${pesos(monto)} registrado` : 'Evento registrado')
+    await pintarBit(); pintarCobros()
+  } finally { bitGuardando = false; $('bitGuardar').disabled = false }
+})
+$('bitLista').addEventListener('click', async (e) => {
+  const bt = e.target.closest('[data-bittexto]'), ba = e.target.closest('[data-bitanular]')
+  if (bt) {
+    const f = bitFilas.find((x) => x.id === bt.dataset.bittexto); if (!f) return
+    const nuevo = prompt('Corregir el texto del registro:', f.texto || ''); if (nuevo === null) return
+    const t = nuevo.trim().slice(0, 300)
+    if (!t && !(Number(f.monto) > 0)) { toast('Un evento sin abono necesita texto'); return }
+    const r = await sb.from('bitacora_cuenta').update({ texto: t || null }).eq('id', f.id).select('id')
+    if (r.error || !r.data?.length) { toast('No se pudo corregir: ' + (r.error?.message || 'sin permiso')); return }
+    toast('Texto corregido'); await pintarBit()
+  } else if (ba) {
+    const f = bitFilas.find((x) => x.id === ba.dataset.bitanular); if (!f) return
+    const motivo = prompt(`¿Por qué se anula el abono de ${pesos(Number(f.monto))} del ${fechaBit(f.fecha)}? (obligatorio)`, ''); if (motivo === null) return
+    if (!motivo.trim()) { toast('Escribe el motivo para anular el abono'); return }
+    const r = await sb.from('pagos').update({ anulado: true, anulado_motivo: motivo.trim().slice(0, 200) }).eq('id', f.pago_id).select('id')
+    if (r.error || !r.data?.length) { toast('No se pudo anular: ' + (r.error?.message || 'sin permiso')); return }
+    toast('Abono anulado'); await pintarBit(); pintarCobros()
+  }
+})
+document.addEventListener('input', (e) => {   // buscador de la lista de bitácoras
+  if (e.target.id !== 'bitBuscar') return
+  const q = claveN(e.target.value)
+  document.querySelectorAll('#bitListaCtas [data-bnom]').forEach((c) => c.classList.toggle('oculto', !!q && !c.dataset.bnom.includes(q)))
+})
 // ---------- Bloqueos: ventana ----------
 const nesimoLunes = (y, m, n) => { const d = new Date(Date.UTC(y, m - 1, 1)), off = (8 - d.getUTCDay()) % 7; return `${y}-${String(m).padStart(2, '0')}-${String(1 + off + 7 * (n - 1)).padStart(2, '0')}` }
 const festivosLey = (y) => [[`${y}-01-01`, 'Año Nuevo'], [nesimoLunes(y, 2, 1), 'Día de la Constitución'], [nesimoLunes(y, 3, 3), 'Natalicio de Benito Juárez'], [`${y}-05-01`, 'Día del Trabajo'],
@@ -1618,8 +1755,8 @@ $('fBloq').addEventListener('submit', async (e) => {
   toast(hay ? `Bloqueo guardado. Ojo: hay ${hay} cita${hay === 1 ? '' : 's'} agendada${hay === 1 ? '' : 's'} en ese periodo.` : 'Bloqueo guardado')
   $('bMotivo').value = ''; await refrescarTrasBloqueo()
 })
-const cerrarTodo = () => { cerrar(); $('veloCta').classList.add('oculto'); $('veloB').classList.add('oculto'); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto') }
-;['velo', 'veloT', 'veloP', 'veloPac'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
+const cerrarTodo = () => { cerrar(); $('veloCta').classList.add('oculto'); $('veloB').classList.add('oculto'); $('veloT').classList.add('oculto'); $('veloP').classList.add('oculto'); $('veloPac').classList.add('oculto'); $('veloBitN').classList.add('oculto'); $('veloBit').classList.add('oculto') }
+;['velo', 'veloT', 'veloP', 'veloPac', 'veloBitN', 'veloBit'].forEach((v) => $(v).addEventListener('click', (e) => { if (e.target === $(v)) cerrarTodo() }))
 document.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrarTodo))
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarTodo() })
 ;['cFecha', 'cHora', 'cDur'].forEach((id) => $(id).addEventListener('change', () => $('cAviso').classList.add('oculto')))
@@ -2789,9 +2926,25 @@ async function pintarCobros() {
     const rcta = await sb.from('v_cobros').select('*').eq('cuenta', 'brackets').eq('estado', 'abierto').order('creado_en')
     if (rcta.error) throw rcta.error
     const cuentas = rcta.data || []
+    const rbit = await sb.from('v_cobros').select('id, folio, paciente, whatsapp, pagado, creado_en').eq('cuenta', 'bitacora').eq('estado', 'abierto').order('paciente')
+    if (rbit.error) throw rbit.error
+    bitCuentas = rbit.data || []
+    let bitRegs = []
+    if (bitCuentas.length) { const rr = await traerTodo(() => sb.from('bitacora_cuenta').select('cobro_id, fecha, monto').in('cobro_id', bitCuentas.map((x) => x.id)).order('fecha').order('id')); if (rr.error) throw rr.error; bitRegs = rr.data || [] }
     let pagosCta = []
     if (cuentas.length) pagosCta = (await traerTodo(() => sb.from('pagos').select('cobro_id, fecha, monto').in('cobro_id', cuentas.map((x) => x.id)).eq('anulado', false).order('fecha').order('id'))).data
     cs = cs.filter((c) => !c.cuenta)   // las cuentas de brackets van en su propia sección
+    // Clasificación por el grupo de cada concepto (tabla precios). Brackets > Trabajos > Consultas; sin conceptos reconocidos = Trabajos.
+    const GRUPOS_BR = ['Colocación de brackets', 'Revisión de brackets'], GRUPOS_CONS = ['Valoración']
+    const grupoDe = Object.fromEntries(preciosCache.map((q) => [q.concepto, q.grupo]))
+    const conceptosDe = {}
+    for (let i = 0; i < cs.length; i += 80) {
+      const rc = await sb.from('cobro_conceptos').select('cobro_id, concepto').in('cobro_id', cs.slice(i, i + 80).map((x) => x.id))
+      if (rc.error) throw rc.error
+      for (const x of rc.data || []) (conceptosDe[x.cobro_id] ||= []).push(grupoDe[x.concepto] || '')
+    }
+    const catDe = (c) => { const gs = conceptosDe[c.id] || []; return gs.some((g) => GRUPOS_BR.includes(g)) ? 'brackets' : gs.length && gs.every((g) => GRUPOS_CONS.includes(g)) ? 'consultas' : 'trabajos' }
+    for (const c of cs) c._cat = catDe(c)
     const abiertos = cs.filter((c) => c.estado === 'abierto')
     const porCobrar = abiertos.filter((c) => Number(c.saldo) > 0.004), cobrados = abiertos.filter((c) => Number(c.saldo) <= 0.004), anulados = cs.filter((c) => c.estado === 'anulado')
     const deuda = r2(porCobrar.reduce((s, c) => s + Number(c.saldo), 0))
@@ -2823,11 +2976,31 @@ async function pintarCobros() {
       (ctaActivas.length ? `<div class="lista">${ctaActivas.map(cuentaTarj).join('')}</div>` : '<div class="vacio">No hay cuentas abiertas.</div>') +
       (ctaLiq.length ? `<details style="margin:6px 0"><summary class="det">Liquidadas (${ctaLiq.length})</summary><div class="lista">${ctaLiq.map(cuentaTarj).join('')}</div></details>` : '')
     const bloque = (tit, lista, vacio) => `<div class="seccion">${tit} (${lista.length})</div>` + (lista.length ? `<div class="lista">${lista.map(tarj).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
+    const bitTarj = (k) => {
+      const rs = bitRegs.filter((x) => x.cobro_id === k.id), ult = rs.length ? rs[rs.length - 1].fecha : null, nAb = rs.filter((x) => Number(x.monto) > 0).length
+      return `<div class="cita asistio" data-bit="${esc(k.id)}" data-bnom="${esc(claveN(k.paciente))}">
+        <div><div class="hora">#${esc(String(k.folio).padStart(5, '0'))}</div><div class="dur">desde ${esc(fechaBit(ymdDe(k.creado_en)))}</div></div>
+        <div><div class="pac">${esc(k.paciente)}</div><div class="det">${rs.length} registro${rs.length === 1 ? '' : 's'} · ${nAb} abono${nAb === 1 ? '' : 's'}${ult ? ` · último ${esc(fechaBit(ult))}` : ''}</div></div>
+        <div class="der"><b>${esc(pesos(Number(k.pagado)))}</b><span class="eti e-asistio">abonado</span></div></div>`
+    }
+    const bloqueBit = `<div class="seccion">Bitácoras de brackets (${bitCuentas.length})</div>
+      <div class="det" style="font-size:12px;color:var(--gris);margin:0 0 8px">Historial por paciente: eventos y abonos con su fecha. No lleva total, meses ni saldo.</div>
+      <div style="margin:0 0 8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn prim" type="button" data-nuevabit="1">＋ Nueva bitácora</button>
+        ${bitCuentas.length > 5 ? '<input id="bitBuscar" type="search" placeholder="Buscar paciente" autocomplete="off" style="padding:8px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;flex:1;min-width:140px" aria-label="Buscar paciente en bitácoras">' : ''}</div>` +
+      (bitCuentas.length ? `<div class="lista" id="bitListaCtas">${bitCuentas.map(bitTarj).join('')}</div>` : '<div class="vacio">Aún no hay bitácoras.</div>')
     pon('numCob', porCobrar.length)
+    const delaCat = (k) => ({ pc: porCobrar.filter((c) => c._cat === k), co: cobrados.filter((c) => c._cat === k), an: anulados.filter((c) => c._cat === k) })
+    const CATS = { trabajos: delaCat('trabajos'), brackets: delaCat('brackets'), consultas: delaCat('consultas') }
+    const numTab = { trabajos: CATS.trabajos.pc.length, brackets: CATS.brackets.pc.length + ctaActivas.length, consultas: CATS.consultas.pc.length }
+    if (!CATS[cobTab]) cobTab = 'trabajos'
+    const tabs = `<div style="display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap" role="tablist">${[['trabajos', 'Trabajos'], ['brackets', 'Brackets'], ['consultas', 'Consultas']].map(([k, n]) =>
+      `<button type="button" role="tab" aria-selected="${cobTab === k}" class="btn ${cobTab === k ? 'prim' : ''}" data-cobtab="${k}" style="flex:1;min-width:96px">${n}${numTab[k] ? ` <span class="num">${numTab[k]}</span>` : ''}</button>`).join('')}</div>`
+    const g = CATS[cobTab]
+    const nom = { trabajos: 'trabajos', brackets: 'brackets', consultas: 'consultas' }[cobTab]
+    const lista = bloque('Por cobrar · ' + nom, g.pc, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', g.co, 'Aún no hay cobros pagados.') + (g.an.length ? bloque('Anulados', g.an, '') : '')
     cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
       Por cobrar en cobros: <b>${esc(pesos(deuda))}</b> · en cuentas de brackets: <b>${esc(pesos(saldoCtas))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
-      bloqueCtas + bloque('Por cobrar', porCobrar, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', cobrados, 'Aún no hay cobros pagados.') +
-      (anulados.length ? bloque('Anulados', anulados, '') : '')
+      tabs + (cobTab === 'brackets' ? bloqueCtas + bloqueBit : '') + lista
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los cobros: ${esc(e.message)}</div>` }
 }
 const pon = (id, n) => { const el = $(id); if (el) { el.textContent = n; el.classList.toggle('oculto', !n) } }
