@@ -432,6 +432,7 @@
       <div class="todo"><label for="tPaciente">Paciente</label><input id="tPaciente" list="lPacientes" required maxlength="120" autocomplete="off"></div>
       <div><label for="tTipo">Trabajo</label><input id="tTipo" list="lTipos" required maxlength="120"></div>
       <div><label for="tPieza">Pieza / zona</label><input id="tPieza" maxlength="60" placeholder="Ej. 36"></div>
+      <div class="oculto" id="filaTCant"><label for="tCant">¿Cuántas coronas?</label><select id="tCant"></select></div>
       <div class="todo"><label for="tTono">Tono del diente (guía VITA)</label><select id="tTono"><option value="">Sin tono</option>
         </select></div>
       <div class="todo"><label for="tLab">Laboratorio</label><input id="tLab" list="lLabs" maxlength="120"></div>
@@ -659,7 +660,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.32.2', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.33.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1911,7 +1912,7 @@ function tarjetaTrabajo(t) {
     : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Ya llegó</button>`
     : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Colocado</button>` : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
-    <div><div class="tit">${esc(t.tipo_trabajo)}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
+    <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
       <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · prometido ' + esc(fechaMedia(t.entrega_prometida)) : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
@@ -1956,9 +1957,9 @@ async function abrirTrabajo(t) {
   $('tTitulo').textContent = t ? 'Editar trabajo' : 'Nuevo trabajo'
   $('filaTEstado').classList.toggle('oculto', !t)
   $('tError').textContent = ''; $('tAviso').classList.add('oculto')
-  $('tTono').value = t?.tono || ''; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
+  $('tTono').value = t?.tono || ''; $('tCant').value = t?.cantidad || 1; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
   $('tLab').value = t ? (t.laboratorio || '') : 'Dora Hernández'; $('tEnviado').value = t?.enviado_el || ''; $('tPrometida').value = t?.entrega_prometida || ''
-  $('tEstado').value = t?.estado || 'por_enviar'; $('tNotas').value = t?.notas || ''
+  $('filaTCant').classList.toggle('oculto', !esCoronas(t?.tipo_trabajo)); $('tEstado').value = t?.estado || 'por_enviar'; $('tNotas').value = t?.notas || ''
   $('tMeta').innerHTML = t ? [`Registrado por ${esc(t.creado_por)} · ${esc(fechaHora(t.creado_en))}`,
     t.actualizado_por ? `Último cambio: ${esc(t.actualizado_por)} · ${esc(fechaHora(t.actualizado_en))}` : '',
     t.recibido_en ? `Llegó / se colocó: ${esc(fechaHora(t.recibido_en))}` : ''].filter(Boolean).join('<br>') : ''
@@ -1981,7 +1982,7 @@ $('fTrab').addEventListener('submit', async (e) => {
       $('tAviso').classList.remove('oculto'); return
     }
   }
-  const datos = { paciente: $('tPaciente').value.trim(), tipo_trabajo: $('tTipo').value.trim(), pieza: $('tPieza').value.trim() || null, tono: $('tTono').value || null,
+  const datos = { paciente: $('tPaciente').value.trim(), tipo_trabajo: $('tTipo').value.trim(), pieza: $('tPieza').value.trim() || null, tono: $('tTono').value || null, cantidad: esCoronas($('tTipo').value) ? Number($('tCant').value) || 1 : 1,
     laboratorio: $('tLab').value.trim() || null, enviado_el: enviado, entrega_prometida: prometida,
     cita_colocacion_id: $('tCita').value || null, notas: $('tNotas').value.trim() || null, estado }
   const w = window.__pacientes?.get(datos.paciente); if (!editT && w) datos.whatsapp = w
@@ -2532,6 +2533,9 @@ async function contarAlertas() {
   } catch { /* solo informativo */ }
 }
 
+const esCoronas = (v) => /corona/i.test(v || '')
+$('tCant').innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')
+$('tTipo').addEventListener('input', () => $('filaTCant').classList.toggle('oculto', !esCoronas($('tTipo').value)))
 const TONOS_VITA = ['A1','A2','A3','A3.5','A4','B1','B2','B3','B4','C1','C2','C3','C4','D2','D3','D4']
 $('tTono').insertAdjacentHTML('beforeend', TONOS_VITA.map((x) => `<option value="${x}">${x}</option>`).join(''))
 async function cargarCatalogos() {
