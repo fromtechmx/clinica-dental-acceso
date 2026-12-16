@@ -643,6 +643,7 @@
 <datalist id="lTipos">
   <option value="Placa total"><option value="Placa de 1 a 4 dientes"><option value="Provisional de 5 o más dientes">
   <option value="Valplast bilateral"><option value="Valplast unilateral"><option value="Prótesis total"><option value="Hawley">
+  <option value="Corona"><option value="Prótesis provisional removible de 1 a 4 dientes"><option value="Retenedor con tornillo"><option value="Hyrax"><option value="Scarewire">
 </datalist>
 <datalist id="lTrat">
   <option value="Valoración"><option value="Limpieza dental"><option value="Obturación"><option value="Extracción">
@@ -658,7 +659,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.32.1', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.32.2', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
