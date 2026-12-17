@@ -445,6 +445,7 @@
           <option value="por_enviar">Por enviar al laboratorio</option><option value="en_laboratorio">En laboratorio</option>
           <option value="recibido">Ya llegó (falta colocar)</option><option value="entregado">Colocado / entregado</option><option value="cancelado">Cancelado</option>
         </select></div>
+      <div class="todo"><label for="tPdf">PDF del trabajo (hoja para Dora)</label><input id="tPdf" type="file" accept="application/pdf"><div class="det" id="tPdfEstado"></div></div>
       <div class="todo"><label for="tNotas">Notas</label><textarea id="tNotas" maxlength="1000"></textarea></div>
     </div>
     <div class="aviso oculto" id="tAviso"></div>
@@ -661,7 +662,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.34.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.35.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1513,6 +1514,8 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const verPdf = e.target.closest('[data-pdf]')
+  if (verPdf) { e.stopPropagation(); abrirPdfTrabajo(verPdf.dataset.pdf); return }
   const accT = e.target.closest('[data-acct]')
   if (accT) { e.stopPropagation(); accionTrabajo(accT.dataset.id, accT.dataset.acct); return }
   const accP = e.target.closest('[data-accp]')
@@ -1912,13 +1915,21 @@ function tarjetaTrabajo(t) {
   const btn = !puede ? '' : t.estado === 'por_enviar' ? `<button class="btn" data-acct="enviar" data-id="${esc(t.id)}" type="button">📦 Se envió hoy</button>`
     : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Ya llegó</button>`
     : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Colocado</button>` : ''
+  const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>` : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
     <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
       <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · <span class="prom">Prometido ' + esc(fechaMedia(t.entrega_prometida)) + '</span>' : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
-    ${btn ? `<div class="acciones">${btn}</div>` : ''}
+    ${btn || btnPdf ? `<div class="acciones">${btnPdf}${btn}</div>` : ''}
   </div>`
+}
+
+async function abrirPdfTrabajo(ruta) {
+  const w = window.open('', '_blank')
+  const { data, error } = await sb.storage.from('trabajos-pdf').createSignedUrl(ruta, 300)
+  if (error || !data?.signedUrl) { if (w) w.close(); toast('No se pudo abrir el PDF' + (error ? ': ' + error.message : '')); return }
+  if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl
 }
 
 async function pintarTrabajos() {
@@ -1958,7 +1969,7 @@ async function abrirTrabajo(t) {
   $('tTitulo').textContent = t ? 'Editar trabajo' : 'Nuevo trabajo'
   $('filaTEstado').classList.toggle('oculto', !t)
   $('tError').textContent = ''; $('tAviso').classList.add('oculto')
-  $('tTono').value = t?.tono || ''; $('tCant').value = t?.cantidad || 1; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
+  $('tPdf').value = ''; $('tPdfEstado').textContent = t?.pdf_path ? 'Ya tiene un PDF. Si subes otro, el nuevo será el que se muestre (el anterior no se borra).' : ''; $('tTono').value = t?.tono || ''; $('tCant').value = t?.cantidad || 1; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
   $('tLab').value = t ? (t.laboratorio || '') : 'Dora Hernández'; $('tEnviado').value = t?.enviado_el || ''; $('tPrometida').value = t?.entrega_prometida || ''
   $('filaTCant').classList.toggle('oculto', !esCoronas(t?.tipo_trabajo)); $('tEstado').value = t?.estado || 'por_enviar'; $('tNotas').value = t?.notas || ''
   $('tMeta').innerHTML = t ? [`Registrado por ${esc(t.creado_por)} · ${esc(fechaHora(t.creado_en))}`,
@@ -1993,7 +2004,18 @@ $('fTrab').addEventListener('submit', async (e) => {
       : await sb.from('trabajos_dentales').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
     if (r.error) throw r.error
     if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar trabajos.')
-    $('veloT').classList.add('oculto'); toast(editT ? 'Trabajo actualizado' : 'Trabajo registrado'); pintar(); cargarCatalogos()
+    const pdf = $('tPdf').files[0]; let avisoPdf = ''
+    if (pdf) {
+      try {
+        if (pdf.type !== 'application/pdf' || pdf.size > 10 * 1024 * 1024) throw new Error('debe ser un PDF de máximo 10 MB')
+        const ruta = `${r.data[0].id}/${Date.now()}.pdf`
+        const up = await sb.storage.from('trabajos-pdf').upload(ruta, pdf, { contentType: 'application/pdf', upsert: false })
+        if (up.error) throw up.error
+        const u2 = await sb.from('trabajos_dentales').update({ pdf_path: ruta }).eq('id', r.data[0].id).select('id')
+        if (u2.error || !u2.data?.length) throw new Error('no se pudo enlazar al trabajo')
+      } catch (e2) { avisoPdf = 'El trabajo se guardó, pero el PDF no se subió: ' + e2.message + '. Ábrelo y súbelo de nuevo.' }
+    }
+    $('veloT').classList.add('oculto'); toast(avisoPdf || (editT ? 'Trabajo actualizado' : 'Trabajo registrado')); pintar(); cargarCatalogos()
   } catch (err) { $('tError').textContent = 'No se pudo guardar: ' + err.message }
 })
 
