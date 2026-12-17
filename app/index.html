@@ -319,6 +319,7 @@
   .kcol .ktit .kn { background:var(--navy); color:#fff; border-radius:10px; padding:1px 8px; font-size:11px; }
   .kcol .item { grid-template-columns:1fr; }
   .kcol .item .der { align-items:flex-start; text-align:left; grid-row:2; }
+  .kcol .ksub { font-size:11px; line-height:1.3; color:var(--gris); padding:0 6px 8px; margin-top:-4px; }
   .kcol .kvacio { text-align:center; color:var(--gris); font-size:12px; padding:18px 6px; }
   @media (min-width:900px) { .kanban { grid-auto-flow:row; grid-template-columns:repeat(4, 1fr); grid-auto-columns:auto; overflow:visible; } }
   .prom { background: #fff1b8; color: #5b4300; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
@@ -670,7 +671,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.36.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.36.1', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1893,7 +1894,9 @@ $('fPac').addEventListener('submit', async (e) => {
 // =====================================================================
 const EST_T = { por_enviar:'Generado', en_laboratorio:'Enviado a Dora', recibido:'Listo para entregar', entregado:'Entregado', cancelado:'Cancelado' }
 const ABIERTOS_T = ['por_enviar', 'en_laboratorio', 'recibido']
-const COLS_T = [['por_enviar', 'Generados'], ['en_laboratorio', 'Enviados a Dora'], ['recibido', 'Listos para entregar'], ['entregado', 'Entregados']]
+const COLS_T = [['por_enviar', 'Generados', ''], ['en_laboratorio', 'Enviados a Dora', ''],
+  ['recibido', 'Listos para entregar', 'Ya está en el consultorio; falta entregarlo o colocarlo al paciente.'],
+  ['entregado', 'Entregados', 'Ya se entregó o colocó al paciente; el proceso terminó.']]
 const DIAS_ENTREGADOS = 30
 const fechaMedia = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(ymd + 'T12:00:00Z')) : ''
 
@@ -1948,15 +1951,15 @@ async function pintarTrabajos() {
   $('tSeccion').textContent = 'Trabajos dentales'; $('tCerrados').textContent = 'Ver cancelados y entregados anteriores'
   try {
     trabCache = await cargarTrabajos($('cCerrados').checked)
-    const col = (estado, tit) => {
+    const col = (estado, tit, sub) => {
       let lista = trabCache.filter((t) => t.estado === estado)
       if (estado === 'entregado') lista = lista.sort((a, b) => String(b.actualizado_en).localeCompare(String(a.actualizado_en)))
-      return `<div class="kcol"><div class="ktit"><span>${tit}</span><span class="kn">${lista.length}</span></div>` +
+      return `<div class="kcol"><div class="ktit"><span>${tit}</span><span class="kn">${lista.length}</span></div>` + (sub ? `<div class="ksub">${sub}</div>` : '') +
         (lista.length ? `<div class="lista">${lista.map(tarjetaTrabajo).join('')}</div>` : '<div class="kvacio">Nada aquí</div>') + '</div>'
     }
     const canc = trabCache.filter((t) => t.estado === 'cancelado')
     cont.innerHTML = `<div class="nota">Tablero de trabajos para Dora Hernández. En rojo, lo que puede afectar una cita. Entregados: últimos ${DIAS_ENTREGADOS} días.</div>` +
-      `<div class="kanban">${COLS_T.map(([e, t]) => col(e, t)).join('')}</div>` +
+      `<div class="kanban">${COLS_T.map(([e, t, sub]) => col(e, t, sub)).join('')}</div>` +
       ($('cCerrados').checked ? `<div class="seccion">Cancelados (${canc.length})</div>` + (canc.length ? `<div class="lista">${canc.map(tarjetaTrabajo).join('')}</div>` : '<div class="vacio">Sin registros.</div>') : '')
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los trabajos: ${esc(e.message)}</div>` }
 }
