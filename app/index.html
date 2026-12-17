@@ -313,6 +313,14 @@
   .teclado button:disabled { opacity:.4; }
   .enlace { display:block; margin:16px auto 0; background:none; border:0; color:var(--cian); font-size:13px; text-decoration:underline; cursor:pointer; }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:90px; background:var(--navy); color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; z-index:20; }
+  .kanban { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(270px, 84vw); gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; align-items:start; padding-bottom:8px; }
+  .kcol { background:#E9EEF0; border-radius:12px; padding:8px; scroll-snap-align:start; min-height:120px; }
+  .kcol .ktit { font-weight:700; font-size:13px; padding:4px 6px 8px; display:flex; justify-content:space-between; align-items:center; }
+  .kcol .ktit .kn { background:var(--navy); color:#fff; border-radius:10px; padding:1px 8px; font-size:11px; }
+  .kcol .item { grid-template-columns:1fr; }
+  .kcol .item .der { align-items:flex-start; text-align:left; grid-row:2; }
+  .kcol .kvacio { text-align:center; color:var(--gris); font-size:12px; padding:18px 6px; }
+  @media (min-width:900px) { .kanban { grid-auto-flow:row; grid-template-columns:repeat(4, 1fr); grid-auto-columns:auto; overflow:visible; } }
   .prom { background: #fff1b8; color: #5b4300; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
 </style>
 </head>
@@ -442,8 +450,8 @@
       <div class="todo"><label for="tCita">Cita para colocarlo</label><select id="tCita"><option value="">Sin cita todavía</option></select></div>
       <div class="todo" id="filaTEstado"><label for="tEstado">Estado</label>
         <select id="tEstado">
-          <option value="por_enviar">Por enviar al laboratorio</option><option value="en_laboratorio">En laboratorio</option>
-          <option value="recibido">Ya llegó (falta colocar)</option><option value="entregado">Colocado / entregado</option><option value="cancelado">Cancelado</option>
+          <option value="por_enviar">Generado</option><option value="en_laboratorio">Enviado a Dora</option>
+          <option value="recibido">Listo para entregar</option><option value="entregado">Entregado</option><option value="cancelado">Cancelado</option>
         </select></div>
       <div class="todo"><label for="tPdf">PDF del trabajo (hoja para Dora)</label><input id="tPdf" type="file" accept="application/pdf"><div class="det" id="tPdfEstado"></div></div>
       <div class="todo"><label for="tNotas">Notas</label><textarea id="tNotas" maxlength="1000"></textarea></div>
@@ -662,7 +670,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.35.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.36.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1883,13 +1891,15 @@ $('fPac').addEventListener('submit', async (e) => {
 // =====================================================================
 // 2 · Trabajos dentales pendientes (laboratorio)
 // =====================================================================
-const EST_T = { por_enviar:'Por enviar', en_laboratorio:'En laboratorio', recibido:'Ya llegó', entregado:'Colocado', cancelado:'Cancelado' }
+const EST_T = { por_enviar:'Generado', en_laboratorio:'Enviado a Dora', recibido:'Listo para entregar', entregado:'Entregado', cancelado:'Cancelado' }
 const ABIERTOS_T = ['por_enviar', 'en_laboratorio', 'recibido']
+const COLS_T = [['por_enviar', 'Generados'], ['en_laboratorio', 'Enviados a Dora'], ['recibido', 'Listos para entregar'], ['entregado', 'Entregados']]
+const DIAS_ENTREGADOS = 30
 const fechaMedia = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(ymd + 'T12:00:00Z')) : ''
 
 async function cargarTrabajos(conCerrados) {
   let q = sb.from('trabajos_dentales').select('*, cita:citas(inicio, estado)').order('entrega_prometida', { nullsFirst: false }).limit(500)
-  if (!conCerrados) q = q.in('estado', ABIERTOS_T)
+  if (!conCerrados) q = q.or(`estado.in.(${ABIERTOS_T.join(',')}),and(estado.eq.entregado,actualizado_en.gte.${new Date(Date.now() - DIAS_ENTREGADOS * 86400000).toISOString()})`)
   const { data, error } = await q
   if (error) throw error
   return data
@@ -1899,22 +1909,23 @@ async function cargarTrabajos(conCerrados) {
 function situacionTrabajo(t) {
   const hoy = hoyClinica()
   const citaDia = t.cita && ['agendada', 'confirmada'].includes(t.cita.estado) ? ymdDe(t.cita.inicio) : null
+  if (t.estado === 'entregado') return { grupo: 'entregado', clase: 'cerrado', eti: 'Entregado' }
   if (!ABIERTOS_T.includes(t.estado)) return { grupo: 'cerrado', clase: 'cerrado', eti: '' }
-  if (t.estado === 'recibido') return { grupo: 'colocar', clase: 'listo', eti: citaDia ? `Se coloca ${fechaMedia(citaDia)}` : 'Falta agendar colocación' }
-  if (citaDia && citaDia <= sumaDias(hoy, 2)) return { grupo: 'riesgo', clase: 'alerta', eti: `La cita es ${citaDia === hoy ? 'hoy' : fechaMedia(citaDia)} y no ha llegado` }
+  if (t.estado === 'recibido') return { grupo: 'colocar', clase: 'listo', eti: citaDia ? `Cita ${fechaMedia(citaDia)}` : 'Falta agendar la cita' }
+  if (citaDia && citaDia <= sumaDias(hoy, 2)) return { grupo: 'riesgo', clase: 'alerta', eti: `La cita es ${citaDia === hoy ? 'hoy' : fechaMedia(citaDia)} y Dora no lo ha entregado` }
   if (citaDia && t.entrega_prometida && citaDia < t.entrega_prometida) return { grupo: 'riesgo', clase: 'alerta', eti: 'La cita es antes de la fecha prometida' }
   if (t.estado === 'en_laboratorio' && t.entrega_prometida && t.entrega_prometida < hoy) return { grupo: 'atrasado', clase: 'alerta', eti: `Atrasado desde ${fechaMedia(t.entrega_prometida)}` }
   if (t.estado === 'en_laboratorio' && t.entrega_prometida && t.entrega_prometida <= sumaDias(hoy, 1)) return { grupo: 'proximo', clase: 'cuidado', eti: t.entrega_prometida === hoy ? 'Debe llegar hoy' : 'Debe llegar mañana' }
-  if (t.estado === 'por_enviar') return { grupo: 'enviar', clase: 'cuidado', eti: 'Falta mandarlo' }
+  if (t.estado === 'por_enviar') return { grupo: 'enviar', clase: 'cuidado', eti: 'Falta enviarlo a Dora' }
   return { grupo: 'lab', clase: '', eti: t.entrega_prometida ? `Prometido ${fechaMedia(t.entrega_prometida)}` : 'Sin fecha prometida' }
 }
 
 function tarjetaTrabajo(t) {
   const s = situacionTrabajo(t)
   const puede = rolActual !== 'asistente_virtual'
-  const btn = !puede ? '' : t.estado === 'por_enviar' ? `<button class="btn" data-acct="enviar" data-id="${esc(t.id)}" type="button">📦 Se envió hoy</button>`
-    : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Ya llegó</button>`
-    : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Colocado</button>` : ''
+  const btn = !puede ? '' : t.estado === 'por_enviar' ? `<button class="btn" data-acct="enviar" data-id="${esc(t.id)}" type="button">📦 Se envió a Dora</button>`
+    : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Listo para entregar</button>`
+    : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Entregado</button>` : ''
   const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>` : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
     <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
@@ -1934,20 +1945,19 @@ async function abrirPdfTrabajo(ruta) {
 
 async function pintarTrabajos() {
   const cont = $('contenido')
-  $('tSeccion').textContent = 'Trabajos dentales pendientes'; $('tCerrados').textContent = 'Ver colocados y cancelados'
+  $('tSeccion').textContent = 'Trabajos dentales'; $('tCerrados').textContent = 'Ver cancelados y entregados anteriores'
   try {
     trabCache = await cargarTrabajos($('cCerrados').checked)
-    const g = (k) => trabCache.filter((t) => situacionTrabajo(t).grupo === k)
-    const bloque = (tit, lista, vacio, contar) => `<div class="seccion">${tit} ${contar ? `<span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span>` : `(${lista.length})`}</div>` +
-      (lista.length ? `<div class="lista">${lista.map(tarjetaTrabajo).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
-    cont.innerHTML = `<div class="nota">Coronas, prótesis, guardas y demás trabajos que esperan al laboratorio. Lo rojo puede afectar una cita: revísalo con el laboratorio y, si no llega, avisa al paciente con tiempo.</div>` +
-      bloque('Pueden afectar una cita', g('riesgo'), 'Ningún trabajo pone en riesgo una cita.', true) +
-      bloque('Atrasados', g('atrasado'), 'Nada atrasado.', true) +
-      bloque('Llegan hoy o mañana', g('proximo'), 'Nada por llegar hoy o mañana.') +
-      bloque('Por mandar al laboratorio', g('enviar'), 'Nada pendiente de mandar.') +
-      bloque('En laboratorio, a tiempo', g('lab'), 'Nada más en laboratorio.') +
-      bloque('Ya llegaron, falta colocar', g('colocar'), 'Nada por colocar.') +
-      ($('cCerrados').checked ? bloque('Colocados y cancelados', g('cerrado'), 'Sin registros.') : '')
+    const col = (estado, tit) => {
+      let lista = trabCache.filter((t) => t.estado === estado)
+      if (estado === 'entregado') lista = lista.sort((a, b) => String(b.actualizado_en).localeCompare(String(a.actualizado_en)))
+      return `<div class="kcol"><div class="ktit"><span>${tit}</span><span class="kn">${lista.length}</span></div>` +
+        (lista.length ? `<div class="lista">${lista.map(tarjetaTrabajo).join('')}</div>` : '<div class="kvacio">Nada aquí</div>') + '</div>'
+    }
+    const canc = trabCache.filter((t) => t.estado === 'cancelado')
+    cont.innerHTML = `<div class="nota">Tablero de trabajos para Dora Hernández. En rojo, lo que puede afectar una cita. Entregados: últimos ${DIAS_ENTREGADOS} días.</div>` +
+      `<div class="kanban">${COLS_T.map(([e, t]) => col(e, t)).join('')}</div>` +
+      ($('cCerrados').checked ? `<div class="seccion">Cancelados (${canc.length})</div>` + (canc.length ? `<div class="lista">${canc.map(tarjetaTrabajo).join('')}</div>` : '<div class="vacio">Sin registros.</div>') : '')
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los trabajos: ${esc(e.message)}</div>` }
 }
 
@@ -2030,7 +2040,7 @@ async function accionTrabajo(id, acc) {
   }
   const { data, error } = await sb.from('trabajos_dentales').update(cambios).eq('id', id).select('id')
   if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
-  toast({ enviar: 'Marcado como enviado', llego: 'Marcado como recibido', colocado: 'Marcado como colocado' }[acc]); pintar()
+  toast({ enviar: 'Marcado como enviado a Dora', llego: 'Marcado como listo para entregar', colocado: 'Marcado como entregado' }[acc]); pintar()
 }
 
 // =====================================================================
