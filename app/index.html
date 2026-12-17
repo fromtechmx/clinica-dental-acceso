@@ -319,6 +319,10 @@
   .kcol .ktit .kn { background:var(--navy); color:#fff; border-radius:10px; padding:1px 8px; font-size:11px; }
   .kcol .item { grid-template-columns:1fr; }
   .kcol .item .der { align-items:flex-start; text-align:left; grid-row:2; }
+  .corr { grid-column:1 / -1; background:#fff1b8; color:#5b4300; border:1px solid #e3c25a; border-radius:8px; padding:7px 9px; font-size:12px; line-height:1.35; }
+  .corr.roja { background:#fde4e0; color:#7d1d12; border-color:#e49b92; }
+  .corr b { font-weight:700; }
+  .corr .btn { margin-top:6px; padding:4px 10px; font-size:12px; }
   .kcol .ksub { font-size:11px; line-height:1.3; color:var(--gris); padding:0 6px 8px; margin-top:-4px; }
   .kcol .kvacio { text-align:center; color:var(--gris); font-size:12px; padding:18px 6px; }
   @media (min-width:900px) { .kanban { grid-auto-flow:row; grid-template-columns:repeat(4, 1fr); grid-auto-columns:auto; overflow:visible; } }
@@ -671,7 +675,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.36.2', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.37.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1523,6 +1527,10 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const corrOk = e.target.closest('[data-corrok]')
+  if (corrOk) { e.stopPropagation(); marcarCorreccionVista(corrOk.dataset.corrok); return }
+  const edT = e.target.closest('[data-editt]')
+  if (edT) { e.stopPropagation(); abrirTrabajo(trabCache.find((t) => t.id === edT.dataset.editt)); return }
   const adjPdf = e.target.closest('[data-adjpdf]')
   if (adjPdf) { e.stopPropagation(); elegirPdfTrabajo(adjPdf.dataset.adjpdf); return }
   const verPdf = e.target.closest('[data-pdf]')
@@ -1925,6 +1933,15 @@ function situacionTrabajo(t) {
   return { grupo: 'lab', clase: '', eti: t.entrega_prometida ? `Prometido ${fechaMedia(t.entrega_prometida)}` : 'Sin fecha prometida' }
 }
 
+const CAMPOS_CORR = [['paciente', 'Paciente'], ['tipo_trabajo', 'Trabajo'], ['cantidad', 'Cantidad'], ['tono', 'Tono'], ['pieza', 'Pieza'], ['laboratorio', 'Laboratorio'], ['entrega_prometida', 'Fecha prometida'], ['enviado_el', 'Fecha de envío']]
+// Qué cambió entre el trabajo guardado y lo que se está guardando (solo datos del trabajo, no estado ni notas).
+function detalleCorreccion(antes, datos) {
+  const v = (k, x) => (x == null || x === '') ? 'vacío' : (k === 'entrega_prometida' || k === 'enviado_el') ? fechaMedia(x) : String(x)
+  const ant = (k) => antes[k] ?? (k === 'cantidad' ? 1 : null)
+  return CAMPOS_CORR.filter(([k]) => String(ant(k) ?? '') !== String(datos[k] ?? ''))
+    .map(([k, et]) => `${et}: ${v(k, ant(k))} → ${v(k, datos[k])}`).join('; ')
+}
+
 function tarjetaTrabajo(t) {
   const s = situacionTrabajo(t)
   const puede = rolActual !== 'asistente_virtual'
@@ -1933,12 +1950,17 @@ function tarjetaTrabajo(t) {
     : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Entregado</button>` : ''
   const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>`
     : puede ? `<button class="btn" data-adjpdf="${esc(t.id)}" type="button">📎 Adjuntar PDF</button>` : ''
+  const yaSalio = t.estado !== 'por_enviar'
+  const corr = t.correccion_pendiente ? `<div class="corr ${yaSalio ? 'roja' : ''}">⚠️ <b>Se corrigió este trabajo</b> · ${esc((t.corregido_por || '').split('@')[0])} · ${esc(fechaHora(t.corregido_en))}<br>${esc(t.correccion_detalle || '')}<br>` +
+    `<b>${yaSalio ? 'Ya estaba con Dora: avísale del cambio.' : 'Aún no sale a Dora: revisa que el PDF lleve el dato corregido.'}</b>` +
+    (puede ? `<br><button class="btn" data-corrok="${esc(t.id)}" type="button">✓ Entendido${yaSalio ? ', ya le avisé' : ''}</button>` : '') + '</div>' : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
     <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
       <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · <span class="prom">Prometido ' + esc(fechaMedia(t.entrega_prometida)) + '</span>' : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
-    ${btn || btnPdf ? `<div class="acciones">${btnPdf}${btn}</div>` : ''}
+    ${corr}
+    ${btn || btnPdf || puede ? `<div class="acciones">${btnPdf}${btn}${puede ? `<button class="btn" data-editt="${esc(t.id)}" type="button">✏️ Corregir</button>` : ''}</div>` : ''}
   </div>`
 }
 
@@ -1963,6 +1985,12 @@ function elegirPdfTrabajo(id) {
     toast(err ? 'No se pudo subir el PDF: ' + err : 'PDF adjunto'); if (!err) pintar()
   }
   inp.click()
+}
+
+async function marcarCorreccionVista(id) {
+  const { data, error } = await sb.from('trabajos_dentales').update({ correccion_pendiente: false }).eq('id', id).select('id')
+  if (error || !data?.length) { toast('No se pudo marcar' + (error ? ': ' + error.message : '')); return }
+  toast('Aviso de corrección cerrado (el detalle queda guardado)'); pintar()
 }
 
 async function abrirPdfTrabajo(ruta) {
@@ -2038,6 +2066,14 @@ $('fTrab').addEventListener('submit', async (e) => {
     laboratorio: $('tLab').value.trim() || null, enviado_el: enviado, entrega_prometida: prometida,
     cita_colocacion_id: $('tCita').value || null, notas: $('tNotas').value.trim() || null, estado }
   const w = window.__pacientes?.get(datos.paciente); if (!editT && w) datos.whatsapp = w
+  if (editT) {
+    const dif = detalleCorreccion(editT, datos)
+    if (dif) {
+      datos.correccion_pendiente = true; datos.corregido_en = new Date().toISOString()
+      datos.corregido_por = (await sb.auth.getUser()).data.user.email
+      datos.correccion_detalle = (dif + (editT.correccion_pendiente && editT.correccion_detalle ? ' · Antes: ' + editT.correccion_detalle : '')).slice(0, 580)
+    }
+  }
   try {
     const r = editT ? await sb.from('trabajos_dentales').update(datos).eq('id', editT.id).select('id')
       : await sb.from('trabajos_dentales').insert({ ...datos, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
