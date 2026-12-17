@@ -671,7 +671,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.36.1', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.36.2', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1523,6 +1523,8 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const adjPdf = e.target.closest('[data-adjpdf]')
+  if (adjPdf) { e.stopPropagation(); elegirPdfTrabajo(adjPdf.dataset.adjpdf); return }
   const verPdf = e.target.closest('[data-pdf]')
   if (verPdf) { e.stopPropagation(); abrirPdfTrabajo(verPdf.dataset.pdf); return }
   const accT = e.target.closest('[data-acct]')
@@ -1929,7 +1931,8 @@ function tarjetaTrabajo(t) {
   const btn = !puede ? '' : t.estado === 'por_enviar' ? `<button class="btn" data-acct="enviar" data-id="${esc(t.id)}" type="button">📦 Se envió a Dora</button>`
     : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Listo para entregar</button>`
     : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Entregado</button>` : ''
-  const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>` : ''
+  const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>`
+    : puede ? `<button class="btn" data-adjpdf="${esc(t.id)}" type="button">📎 Adjuntar PDF</button>` : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
     <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
@@ -1937,6 +1940,29 @@ function tarjetaTrabajo(t) {
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
     ${btn || btnPdf ? `<div class="acciones">${btnPdf}${btn}</div>` : ''}
   </div>`
+}
+
+// Sube un PDF al bucket privado y lo enlaza al trabajo. Devuelve '' si salió bien, o el motivo del error.
+async function subirPdfTrabajo(id, pdf) {
+  try {
+    if (pdf.type !== 'application/pdf' || pdf.size > 10 * 1024 * 1024) throw new Error('debe ser un PDF de máximo 10 MB')
+    const ruta = `${id}/${Date.now()}.pdf`
+    const up = await sb.storage.from('trabajos-pdf').upload(ruta, pdf, { contentType: 'application/pdf', upsert: false })
+    if (up.error) throw up.error
+    const u2 = await sb.from('trabajos_dentales').update({ pdf_path: ruta }).eq('id', id).select('id')
+    if (u2.error || !u2.data?.length) throw new Error('no se pudo enlazar al trabajo')
+    return ''
+  } catch (e) { return e.message || 'error desconocido' }
+}
+function elegirPdfTrabajo(id) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf'
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return
+    toast('Subiendo PDF…')
+    const err = await subirPdfTrabajo(id, f)
+    toast(err ? 'No se pudo subir el PDF: ' + err : 'PDF adjunto'); if (!err) pintar()
+  }
+  inp.click()
 }
 
 async function abrirPdfTrabajo(ruta) {
@@ -2018,16 +2044,7 @@ $('fTrab').addEventListener('submit', async (e) => {
     if (r.error) throw r.error
     if (!r.data?.length) throw new Error('Tu cuenta no tiene permiso para guardar trabajos.')
     const pdf = $('tPdf').files[0]; let avisoPdf = ''
-    if (pdf) {
-      try {
-        if (pdf.type !== 'application/pdf' || pdf.size > 10 * 1024 * 1024) throw new Error('debe ser un PDF de máximo 10 MB')
-        const ruta = `${r.data[0].id}/${Date.now()}.pdf`
-        const up = await sb.storage.from('trabajos-pdf').upload(ruta, pdf, { contentType: 'application/pdf', upsert: false })
-        if (up.error) throw up.error
-        const u2 = await sb.from('trabajos_dentales').update({ pdf_path: ruta }).eq('id', r.data[0].id).select('id')
-        if (u2.error || !u2.data?.length) throw new Error('no se pudo enlazar al trabajo')
-      } catch (e2) { avisoPdf = 'El trabajo se guardó, pero el PDF no se subió: ' + e2.message + '. Ábrelo y súbelo de nuevo.' }
-    }
+    if (pdf) { const err = await subirPdfTrabajo(r.data[0].id, pdf); if (err) avisoPdf = 'El trabajo se guardó, pero el PDF no se subió: ' + err + '. Súbelo desde la tarjeta.' }
     $('veloT').classList.add('oculto'); toast(avisoPdf || (editT ? 'Trabajo actualizado' : 'Trabajo registrado')); pintar(); cargarCatalogos()
   } catch (err) { $('tError').textContent = 'No se pudo guardar: ' + err.message }
 })
