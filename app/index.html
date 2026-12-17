@@ -313,6 +313,7 @@
   .teclado button:disabled { opacity:.4; }
   .enlace { display:block; margin:16px auto 0; background:none; border:0; color:var(--cian); font-size:13px; text-decoration:underline; cursor:pointer; }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:90px; background:var(--navy); color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; z-index:20; }
+  .prom { background: #fff1b8; color: #5b4300; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
 </style>
 </head>
 <body>
@@ -437,7 +438,7 @@
         </select></div>
       <div class="todo"><label for="tLab">Laboratorio</label><input id="tLab" list="lLabs" maxlength="120"></div>
       <div><label for="tEnviado">Se envió el</label><input id="tEnviado" type="date"></div>
-      <div><label for="tPrometida">Prometido para</label><input id="tPrometida" type="date"></div>
+      <div><label for="tPrometida">Prometido para (se calcula solo)</label><input id="tPrometida" type="date"></div>
       <div class="todo"><label for="tCita">Cita para colocarlo</label><select id="tCita"><option value="">Sin cita todavía</option></select></div>
       <div class="todo" id="filaTEstado"><label for="tEstado">Estado</label>
         <select id="tEstado">
@@ -660,7 +661,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.33.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.34.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1914,7 +1915,7 @@ function tarjetaTrabajo(t) {
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
     <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
-      <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · prometido ' + esc(fechaMedia(t.entrega_prometida)) : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
+      <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · <span class="prom">Prometido ' + esc(fechaMedia(t.entrega_prometida)) + '</span>' : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
     ${btn ? `<div class="acciones">${btn}</div>` : ''}
   </div>`
@@ -1964,6 +1965,7 @@ async function abrirTrabajo(t) {
     t.actualizado_por ? `Último cambio: ${esc(t.actualizado_por)} · ${esc(fechaHora(t.actualizado_en))}` : '',
     t.recibido_en ? `Llegó / se colocó: ${esc(fechaHora(t.recibido_en))}` : ''].filter(Boolean).join('<br>') : ''
   $('veloT').classList.remove('oculto')
+  if (!t) sb.rpc('fecha_prometida_trabajo', { p_base: hoyClinica() }).then((r) => { if (!r.error && r.data && !editT && !$('tPrometida').value) $('tPrometida').value = r.data })
   await opcionesCita(t?.paciente || '', t?.cita_colocacion_id)
   $('tCita').value = t?.cita_colocacion_id || ''
 }
