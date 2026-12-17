@@ -459,6 +459,7 @@
           <option value="recibido">Listo para entregar</option><option value="entregado">Entregado</option><option value="cancelado">Cancelado</option>
         </select></div>
       <div class="todo"><label for="tPdf">PDF del trabajo (hoja para Dora)</label><input id="tPdf" type="file" accept="application/pdf"><div class="det" id="tPdfEstado"></div></div>
+      <div class="todo"><label for="tPdfUrl">O enlace del PDF en Drive</label><input id="tPdfUrl" type="url" maxlength="500" placeholder="https://drive.google.com/..."></div>
       <div class="todo"><label for="tNotas">Notas</label><textarea id="tNotas" maxlength="1000"></textarea></div>
     </div>
     <div class="aviso oculto" id="tAviso"></div>
@@ -675,7 +676,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.37.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.38.0', VERSION_FECHA = '16 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1533,6 +1534,8 @@ $('contenido').addEventListener('click', (e) => {
   if (edT) { e.stopPropagation(); abrirTrabajo(trabCache.find((t) => t.id === edT.dataset.editt)); return }
   const adjPdf = e.target.closest('[data-adjpdf]')
   if (adjPdf) { e.stopPropagation(); elegirPdfTrabajo(adjPdf.dataset.adjpdf); return }
+  const verDrive = e.target.closest('[data-drive]')
+  if (verDrive) { e.stopPropagation(); const u = verDrive.dataset.drive; if (/^https:\/\/(drive|docs)\.google\.com\//.test(u)) window.open(u, '_blank', 'noopener'); else toast('Enlace de PDF no válido'); return }
   const verPdf = e.target.closest('[data-pdf]')
   if (verPdf) { e.stopPropagation(); abrirPdfTrabajo(verPdf.dataset.pdf); return }
   const accT = e.target.closest('[data-acct]')
@@ -1949,6 +1952,7 @@ function tarjetaTrabajo(t) {
     : t.estado === 'en_laboratorio' ? `<button class="btn ok" data-acct="llego" data-id="${esc(t.id)}" type="button">✓ Listo para entregar</button>`
     : t.estado === 'recibido' ? `<button class="btn ok" data-acct="colocado" data-id="${esc(t.id)}" type="button">✓ Entregado</button>` : ''
   const btnPdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>`
+    : t.pdf_drive_url ? `<button class="btn" data-drive="${esc(t.pdf_drive_url)}" type="button">📄 Ver PDF (Drive)</button>`
     : puede ? `<button class="btn" data-adjpdf="${esc(t.id)}" type="button">📎 Adjuntar PDF</button>` : ''
   const yaSalio = t.estado !== 'por_enviar'
   const corr = t.correccion_pendiente ? `<div class="corr ${yaSalio ? 'roja' : ''}">⚠️ <b>Se corrigió este trabajo</b> · ${esc((t.corregido_por || '').split('@')[0])} · ${esc(fechaHora(t.corregido_en))}<br>${esc(t.correccion_detalle || '')}<br>` +
@@ -2036,7 +2040,7 @@ async function abrirTrabajo(t) {
   $('tTitulo').textContent = t ? 'Editar trabajo' : 'Nuevo trabajo'
   $('filaTEstado').classList.toggle('oculto', !t)
   $('tError').textContent = ''; $('tAviso').classList.add('oculto')
-  $('tPdf').value = ''; $('tPdfEstado').textContent = t?.pdf_path ? 'Ya tiene un PDF. Si subes otro, el nuevo será el que se muestre (el anterior no se borra).' : ''; $('tTono').value = t?.tono || ''; $('tCant').value = t?.cantidad || 1; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
+  $('tPdf').value = ''; $('tPdfUrl').value = t?.pdf_drive_url || ''; $('tPdfEstado').textContent = t?.pdf_path ? 'Ya tiene un PDF. Si subes otro, el nuevo será el que se muestre (el anterior no se borra).' : ''; $('tTono').value = t?.tono || ''; $('tCant').value = t?.cantidad || 1; $('tPaciente').value = t?.paciente || ''; $('tTipo').value = t?.tipo_trabajo || ''; $('tPieza').value = t?.pieza || ''
   $('tLab').value = t ? (t.laboratorio || '') : 'Dora Hernández'; $('tEnviado').value = t?.enviado_el || ''; $('tPrometida').value = t?.entrega_prometida || ''
   $('filaTCant').classList.toggle('oculto', !esCoronas(t?.tipo_trabajo)); $('tEstado').value = t?.estado || 'por_enviar'; $('tNotas').value = t?.notas || ''
   $('tMeta').innerHTML = t ? [`Registrado por ${esc(t.creado_por)} · ${esc(fechaHora(t.creado_en))}`,
@@ -2052,7 +2056,10 @@ $('tPaciente').addEventListener('change', () => opcionesCita($('tPaciente').valu
 $('fTrab').addEventListener('submit', async (e) => {
   e.preventDefault(); $('tError').textContent = ''
   const enviado = $('tEnviado').value || null, prometida = $('tPrometida').value || null
-  let estado = editT ? $('tEstado').value : (enviado ? 'en_laboratorio' : 'por_enviar')
+  if (!editT && enviado) { $('tError').textContent = 'Para marcarlo como enviado: guarda el trabajo, adjunta su PDF y toca «Se envió a Dora».'; return }
+  const urlPdf = $('tPdfUrl').value.trim()
+  if (urlPdf && !/^https:\/\/(drive|docs)\.google\.com\//.test(urlPdf)) { $('tError').textContent = 'El enlace del PDF debe ser de Google Drive (drive.google.com).'; return }
+  let estado = editT ? $('tEstado').value : 'por_enviar'
   if (prometida && enviado && prometida < enviado) { $('tError').textContent = 'La fecha prometida no puede ser antes del envío.'; return }
   const sel = $('tCita').selectedOptions[0]
   if ($('tCita').value && prometida && $('tAviso').classList.contains('oculto')) {
@@ -2062,7 +2069,7 @@ $('fTrab').addEventListener('submit', async (e) => {
       $('tAviso').classList.remove('oculto'); return
     }
   }
-  const datos = { paciente: $('tPaciente').value.trim(), tipo_trabajo: $('tTipo').value.trim(), pieza: $('tPieza').value.trim() || null, tono: $('tTono').value || null, cantidad: esCoronas($('tTipo').value) ? Number($('tCant').value) || 1 : 1,
+  const datos = { paciente: $('tPaciente').value.trim(), tipo_trabajo: $('tTipo').value.trim(), pieza: $('tPieza').value.trim() || null, tono: $('tTono').value || null, pdf_drive_url: urlPdf || null, cantidad: esCoronas($('tTipo').value) ? Number($('tCant').value) || 1 : 1,
     laboratorio: $('tLab').value.trim() || null, enviado_el: enviado, entrega_prometida: prometida,
     cita_colocacion_id: $('tCita').value || null, notas: $('tNotas').value.trim() || null, estado }
   const w = window.__pacientes?.get(datos.paciente); if (!editT && w) datos.whatsapp = w
@@ -2089,6 +2096,7 @@ async function accionTrabajo(id, acc) {
   const cambios = acc === 'enviar' ? { estado: 'en_laboratorio', enviado_el: hoyClinica() }
     : acc === 'llego' ? { estado: 'recibido' } : { estado: 'entregado' }
   const t = trabCache.find((x) => x.id === id)
+  if (acc === 'enviar' && !t?.pdf_path && !t?.pdf_drive_url) { toast('Primero adjunta el PDF del trabajo (botón 📎) y luego márcalo como enviado a Dora.'); return }
   if (acc === 'enviar' && !t?.entrega_prometida) {
     const f = prompt('¿Para qué fecha lo prometió el laboratorio? (AAAA-MM-DD, o deja vacío)', sumaDias(hoyClinica(), 7))
     if (f === null) return
