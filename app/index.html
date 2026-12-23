@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.40.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.41.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1576,6 +1576,8 @@ $('contenido').addEventListener('click', (e) => {
   const lib = e.target.closest('[data-libre]')
   if (lib) { const [d, hh, libresMin] = lib.dataset.libre.split('|'); abrir(null); $('cFecha').value = d; horaDeseada = hh; llenarHoras()
     if (Number(libresMin) < DUR_ESTANDAR) toast(`Ojo: en ese espacio solo hay ${libresMin} min libres`); return }
+  const mDia = e.target.closest('[data-marcardia]')
+  if (mDia) { seccion = 'agenda'; vista = 'dia'; fecha = mDia.dataset.marcardia; pintar(); return }
   if (e.target.closest('[data-irpase]')) { seccion = 'agenda'; vista = 'dia'; fecha = fechaInicial(); pintar(); return }
   const per = e.target.closest('[data-periodo]')
   if (per) { periodo = per.dataset.periodo; if (periodo === 'rango' && !rangoPers) rangoPers = { desde: HISTORIAL_DESDE, hasta: hoyClinica() }; pintar(); return }
@@ -2626,10 +2628,18 @@ function htmlDiscrepancias(lista) {
         ${puede ? `<br><span style="color:var(--gris);font-size:12px">Cuando ya esté resuelta, presiona «Marcar aclarada».</span><br><button class="btn" type="button" data-aclarar="${esc(d.id)}">Marcar aclarada</button>` : ''}</div>`).join('')
       : '<div class="vacio">Sin discrepancias de teléfono abiertas.</div>'}`
 }
+function htmlAsistencia() {
+  const p = pendientesPase, dias = p.dias || []
+  return `<div class="seccion">Asistencia por marcar <span class="num ${p.total ? '' : 'oculto'}">${p.total || 0}</span></div>
+    ${p.total ? '<div class="nota" style="margin-bottom:8px">Citas que ya pasaron y faltan por marcar como Asistió o No asistió (y el tratamiento).</div>' +
+      dias.map((d) => `<div class="disc" style="background:#FFF4E0;border-color:#F3D29A;border-left-color:#E07B00"><b>${esc(fechaLarga(d))}</b> · ${p.porDia[d]} cita${p.porDia[d] === 1 ? '' : 's'} sin marcar
+        <br><button class="btn" type="button" data-marcardia="${esc(d)}">Marcar asistencia</button></div>`).join('')
+      : '<div class="vacio">Toda la asistencia está marcada.</div>'}`
+}
 async function pintarPendLiz() {
   const cont = $('contenido')
   cont.innerHTML = '<div class="vacio">Leyendo pendientes…</div>'
-  try { cont.innerHTML = htmlDiscrepancias(await cargarDiscrepancias()) }
+  try { await revisarPaseDeLista(); cont.innerHTML = htmlAsistencia() + htmlDiscrepancias(await cargarDiscrepancias()) }
   catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron leer los pendientes: ${esc(e.message)}</div>` }
 }
 async function aclararDiscrepancia(id) {
@@ -2649,7 +2659,7 @@ async function contarAlertas() {
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
     pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
   } catch { /* solo informativo */ }
-  try { pon('numLiz', (await cargarDiscrepancias()).length) } catch { /* solo informativo */ }
+  try { pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0)) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
     pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
