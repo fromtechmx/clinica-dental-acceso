@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.41.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.42.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1532,6 +1532,8 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const gTel = e.target.closest('[data-guardartel]')
+  if (gTel) { e.stopPropagation(); guardarTelFaltante(gTel.dataset.guardartel); return }
   const aclarar = e.target.closest('[data-aclarar]')
   if (aclarar) { e.stopPropagation(); aclararDiscrepancia(aclarar.dataset.aclarar); return }
   const corrOk = e.target.closest('[data-corrok]')
@@ -2636,10 +2638,55 @@ function htmlAsistencia() {
         <br><button class="btn" type="button" data-marcardia="${esc(d)}">Marcar asistencia</button></div>`).join('')
       : '<div class="vacio">Toda la asistencia está marcada.</div>'}`
 }
+// ---------- Teléfonos faltantes: Liz los captura aquí y Zapia los guarda en Google Contacts del doctor ----------
+const DIAS_TEL_FALTANTE = 7
+const telFalt = new Map()
+const nombreDeTitulo = (t) => String(t || '').split(/\s+[—–-]\s+/)[0].replace(/\s+/g, ' ').trim().slice(0, 120)
+async function cargarTelFaltantes() {
+  const hoy = hoyClinica(), hasta = sumaDias(hoy, DIAS_TEL_FALTANTE)
+  const [citas, bk, rc] = await Promise.all([cargar(hoy, sumaDias(hasta, 1)), ocupadoCalendar(hoy, hasta), sb.from('contactos_pendientes').select('nombre, telefono, estado')])
+  if (rc.error) throw rc.error
+  if (!catalogo.length) await cargarPacientes()
+  const yaCap = new Set((rc.data || []).map((x) => claveN(x.nombre)))
+  const todas = [...citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_ficticia), ...citasDeCalendar(bk, citas).filter((c) => !esRecordatorio(c.paciente))]
+  const falta = todas.filter((c) => !c.whatsapp && ymdDe(c.inicio) >= hoy && ymdDe(c.inicio) <= hasta)
+    .map((c) => ({ nombre: nombreDeTitulo(c.paciente), inicio: c.inicio }))
+    .filter((c) => c.nombre.length >= 2 && !yaCap.has(claveN(c.nombre)))
+  const vistos = new Set(), unicas = []
+  for (const c of falta.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))) { const k = claveN(c.nombre); if (vistos.has(k)) continue; vistos.add(k); unicas.push(c) }
+  return { faltan: unicas, porGuardar: (rc.data || []).filter((x) => x.estado === 'pendiente'), calendarOk: bk !== null }
+}
+function htmlTelFaltantes(r) {
+  const puede = rolActual !== 'asistente_virtual'
+  telFalt.clear(); r.faltan.forEach((c, i) => telFalt.set('tf' + i, c))
+  return `<div class="seccion">Teléfonos faltantes <span class="num ${r.faltan.length ? '' : 'oculto'}">${r.faltan.length}</span></div>
+    ${r.calendarOk ? '' : '<div class="fuera">⚠ No se pudo leer Google Calendar: solo se revisaron las citas capturadas en la app.</div>'}
+    ${r.faltan.length ? `<div class="nota" style="margin-bottom:8px">Citas de los próximos ${DIAS_TEL_FALTANTE} días sin teléfono. Captúralo aquí y Zapia lo guarda en los contactos del doctor.</div>` +
+      r.faltan.map((c, i) => `<div class="disc" style="background:#EEF5FB;border-color:#B9D3EA;border-left-color:#0D8FC4"><b>${esc(fechaLarga(ymdDe(c.inicio)))}</b> · ${esc(horaDe(c.inicio))}
+        <br><input type="text" data-tfnom="tf${i}" value="${esc(c.nombre)}" maxlength="120" aria-label="Nombre del paciente" style="width:100%;margin:4px 0">
+        <div style="display:flex;gap:6px"><select data-tfpais="tf${i}" aria-label="País"><option value="+52">MX +52</option><option value="+1">US +1</option></select>
+        <input type="tel" inputmode="numeric" data-tf="tf${i}" placeholder="10 dígitos" maxlength="16" aria-label="Teléfono" style="flex:1"></div>
+        ${puede ? `<button class="btn" type="button" data-guardartel="tf${i}">Guardar teléfono</button>` : ''}</div>`).join('')
+      : '<div class="vacio">Todas las citas próximas tienen teléfono.</div>'}
+    ${r.porGuardar.length ? `<div class="nota" style="margin-top:8px">Esperando que Zapia los guarde en Contactos: <b>${r.porGuardar.length}</b>.</div>` : ''}`
+}
+async function guardarTelFaltante(key) {
+  const c = telFalt.get(key); if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
+  const nombre = (document.querySelector(`[data-tfnom="${key}"]`)?.value || '').replace(/\s+/g, ' ').trim()
+  const pais = document.querySelector(`[data-tfpais="${key}"]`)?.value || '+52'
+  const d = (document.querySelector(`[data-tf="${key}"]`)?.value || '').replace(/\D/g, '')
+  const x = separarTel(pais === '+1' ? '+1' + d : d)
+  if (nombre.length < 2) { toast('Escribe el nombre del paciente'); return }
+  if (!x) { toast('El teléfono debe tener 10 dígitos (México +52 o Estados Unidos +1)'); document.querySelector(`[data-tf="${key}"]`)?.focus(); return }
+  const { data: { user } } = await sb.auth.getUser()
+  const { error } = await sb.from('contactos_pendientes').insert({ nombre, telefono: x.pais + x.num, fecha_cita: ymdDe(c.inicio), creada_por: user?.email || '' })
+  if (error) { toast(/duplicate|unique/i.test(error.message) ? 'Ese contacto ya estaba capturado' : 'No se pudo guardar: ' + error.message); return }
+  toast('Teléfono guardado ✓ Zapia lo pasará a Contactos'); pintar()
+}
 async function pintarPendLiz() {
   const cont = $('contenido')
   cont.innerHTML = '<div class="vacio">Leyendo pendientes…</div>'
-  try { await revisarPaseDeLista(); cont.innerHTML = htmlAsistencia() + htmlDiscrepancias(await cargarDiscrepancias()) }
+  try { await revisarPaseDeLista(); const [dis, tel] = await Promise.all([cargarDiscrepancias(), cargarTelFaltantes().catch(() => null)]); cont.innerHTML = htmlAsistencia() + htmlDiscrepancias(dis) + (tel ? htmlTelFaltantes(tel) : '<div class="seccion">Teléfonos faltantes</div><div class="vacio" style="color:var(--rojo)">No se pudieron revisar los teléfonos faltantes.</div>') }
   catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron leer los pendientes: ${esc(e.message)}</div>` }
 }
 async function aclararDiscrepancia(id) {
@@ -2659,7 +2706,7 @@ async function contarAlertas() {
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
     pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
   } catch { /* solo informativo */ }
-  try { pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0)) } catch { /* solo informativo */ }
+  try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [] })); pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
     pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
