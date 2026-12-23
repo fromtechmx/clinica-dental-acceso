@@ -678,7 +678,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.39.1', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.39.2', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2619,12 +2619,11 @@ async function cargarDiscrepancias() {
 function htmlDiscrepancias(lista) {
   const puede = rolActual !== 'asistente_virtual'
   return `<div class="seccion">Teléfono por aclarar <span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span></div>
-    ${lista.length ? `<div class="nota" style="margin-bottom:8px">A estos pacientes <b>no se les manda el aviso de 24 h ni el de 2 h</b> hasta aclarar el número. Zapia las registra aquí; cuando Liz o el doctor definan el número correcto, toca «Aclarada».</div>` +
+    ${lista.length ? `<div class="nota" style="margin-bottom:8px">Sin aclarar el número <b>no se manda el aviso de 24 h ni el de 2 h</b>.</div>` +
       lista.map((d) => `<div class="disc"><b>${esc(d.paciente)}</b> · ${esc(fechaLarga(d.fecha_cita))}${d.hora_cita ? ' · ' + esc(d.hora_cita) : ''}
         <br>${esc(d.detalle)}
         ${d.telefono_a || d.telefono_b ? `<br><span style="color:var(--gris)">Números en duda: ${[d.telefono_a, d.telefono_b].filter(Boolean).map(esc).join(' ≠ ')}</span>` : ''}
-        <br><span style="color:var(--gris);font-size:12px">Registró ${esc(d.registrada_por || 'ALEX')} · ${esc(fechaHora(d.registrada_en))}</span>
-        ${puede ? `<br><button class="btn" type="button" data-aclarar="${esc(d.id)}">✓ Aclarada</button>` : ''}</div>`).join('')
+        ${puede ? `<br><span style="color:var(--gris);font-size:12px">Cuando ya esté resuelta, presiona «Marcar aclarada».</span><br><button class="btn" type="button" data-aclarar="${esc(d.id)}">Marcar aclarada</button>` : ''}</div>`).join('')
       : '<div class="vacio">Sin discrepancias de teléfono abiertas.</div>'}`
 }
 async function aclararDiscrepancia(id) {
