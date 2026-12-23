@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.43.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.43.1', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1971,7 +1971,7 @@ function tarjetaTrabajo(t) {
     `<b>${yaSalio ? 'Ya estaba con Dora: avísale del cambio.' : 'Aún no sale a Dora: revisa que el PDF lleve el dato corregido.'}</b>` +
     (puede ? `<br><button class="btn" data-corrok="${esc(t.id)}" type="button">✓ Entendido${yaSalio ? ', ya le avisé' : ''}</button>` : '') + '</div>' : ''
   return `<div class="item ${s.clase}" data-trab="${esc(t.id)}">
-    <div><div class="tit">${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
+    <div><div class="tit">${/Folio (\d+)/.test(t.notas || '') ? 'Folio ' + esc(t.notas.match(/Folio (\d+)/)[1]) + ' · ' : ''}${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''} ${t.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(t.paciente)}${t.laboratorio ? ' · ' + esc(t.laboratorio) : ''}</div>
       <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : 'No enviado'}${t.entrega_prometida ? ' · <span class="prom">Prometido ' + esc(fechaMedia(t.entrega_prometida)) + '</span>' : ''}${t.cita && t.estado !== 'entregado' ? ' · cita ' + esc(fechaMedia(ymdDe(t.cita.inicio))) + ' ' + esc(horaDe(t.cita.inicio)) : ''}</div></div>
     <div class="der"><span class="eti ${s.clase === 'alerta' ? 't-alerta' : s.clase === 'cuidado' ? 't-cuidado' : s.clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(s.eti || EST_T[t.estado])}</span></div>
