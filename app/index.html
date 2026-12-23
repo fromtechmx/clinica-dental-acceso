@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.42.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.42.1', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2644,7 +2644,7 @@ const telFalt = new Map()
 const nombreDeTitulo = (t) => String(t || '').split(/\s+[—–-]\s+/)[0].replace(/\s+/g, ' ').trim().slice(0, 120)
 async function cargarTelFaltantes() {
   const hoy = hoyClinica(), hasta = sumaDias(hoy, DIAS_TEL_FALTANTE)
-  const [citas, bk, rc] = await Promise.all([cargar(hoy, sumaDias(hasta, 1)), ocupadoCalendar(hoy, hasta), sb.from('contactos_pendientes').select('nombre, telefono, estado')])
+  const [citas, bk, rc] = await Promise.all([cargar(hoy, sumaDias(hasta, 1)), ocupadoCalendar(hoy, hasta), sb.from('contactos_pendientes').select('nombre, telefono, estado, fecha_cita')])
   if (rc.error) throw rc.error
   if (!catalogo.length) await cargarPacientes()
   const yaCap = new Set((rc.data || []).map((x) => claveN(x.nombre)))
@@ -2668,7 +2668,10 @@ function htmlTelFaltantes(r) {
         <input type="tel" inputmode="numeric" data-tf="tf${i}" placeholder="10 dígitos" maxlength="16" aria-label="Teléfono" style="flex:1"></div>
         ${puede ? `<button class="btn" type="button" data-guardartel="tf${i}">Guardar teléfono</button>` : ''}</div>`).join('')
       : '<div class="vacio">Todas las citas próximas tienen teléfono.</div>'}
-    ${r.porGuardar.length ? `<div class="nota" style="margin-top:8px">Esperando que Zapia los guarde en Contactos: <b>${r.porGuardar.length}</b>.</div>` : ''}`
+    <div class="seccion">Guardar en Google Contacts <span class="num ${r.porGuardar.length ? '' : 'oculto'}">${r.porGuardar.length}</span></div>
+    ${r.porGuardar.length ? '<div class="nota" style="margin-bottom:8px">Pendiente de guardar en los contactos del doctor. Zapia lo hace; este aviso se quita solo cuando ella lo marca como guardado.</div>' +
+      r.porGuardar.map((x) => `<div class="disc" style="background:#FFF4E0;border-color:#F3D29A;border-left-color:#E07B00"><b>${esc(x.nombre)}</b> · ${esc(fmtTel(x.telefono))}${x.fecha_cita ? ' · cita ' + esc(fechaCorta(x.fecha_cita)) : ''}</div>`).join('')
+      : '<div class="vacio">No hay contactos por guardar.</div>'}`
 }
 async function guardarTelFaltante(key) {
   const c = telFalt.get(key); if (!c) { toast('Recarga la página e inténtalo de nuevo'); return }
@@ -2706,7 +2709,7 @@ async function contarAlertas() {
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
     pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
   } catch { /* solo informativo */ }
-  try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [] })); pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length) } catch { /* solo informativo */ }
+  try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [], porGuardar: [] })); pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length + (tf.porGuardar?.length || 0)) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
     pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
