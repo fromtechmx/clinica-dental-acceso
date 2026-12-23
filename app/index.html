@@ -136,6 +136,8 @@
   /* Pendientes */
   .seccion { margin:16px 0 8px; font-weight:700; font-size:14px; display:flex; align-items:center; gap:8px; }
   .nota { background:#fff; border-radius:10px; padding:10px 12px; font-size:13px; color:var(--gris); line-height:1.5; }
+  .disc { background:#FDECEC; border:1px solid #F0B4B4; border-left:5px solid var(--rojo); border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.5; margin-bottom:8px; }
+  .disc .btn { margin-top:6px; padding:5px 10px; font-size:13px; }
   .acciones { grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
   .acciones .btn { padding:5px 10px; font-size:13px; }
 
@@ -676,7 +678,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.38.0', VERSION_FECHA = '16 dic 2026'
+const VERSION = '0.39.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1177,7 +1179,9 @@ async function pintar() {
       const sinAviso = citasCache.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido')
       const sinConf = citasCache.filter((c) => c.estado !== 'confirmada' && !sinAviso.includes(c))
       const conf = citasCache.filter((c) => c.estado === 'confirmada')
-      cont.innerHTML = `
+      let discs = [], discErr = ''
+      try { discs = await cargarDiscrepancias() } catch (e) { discErr = e.message }
+      cont.innerHTML = (discErr ? `<div class="nota" style="color:var(--rojo);margin-bottom:8px">No se pudieron leer las discrepancias de teléfono: ${esc(discErr)}</div>` : htmlDiscrepancias(discs)) + `
         <div class="nota">Citas de <b>${esc(fechaLarga(manana))}</b>. Si una cita dice <b>"Sin aviso de ALEX"</b>, el recordatorio no quedó registrado: escríbele al paciente directamente.</div>
         <div class="seccion">Sin aviso de ALEX <span class="num ${sinAviso.length ? '' : 'oculto'}">${sinAviso.length}</span></div>
         ${sinAviso.length ? `<div class="lista">${sinAviso.map((c) => tarjeta(c, true)).join('')}</div>` : '<div class="vacio">Todas tienen aviso registrado.</div>'}
@@ -1528,6 +1532,8 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const aclarar = e.target.closest('[data-aclarar]')
+  if (aclarar) { e.stopPropagation(); aclararDiscrepancia(aclarar.dataset.aclarar); return }
   const corrOk = e.target.closest('[data-corrok]')
   if (corrOk) { e.stopPropagation(); marcarCorreccionVista(corrOk.dataset.corrok); return }
   const edT = e.target.closest('[data-editt]')
@@ -2602,13 +2608,43 @@ async function pintarIndicadores() {
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron calcular los indicadores: ${esc(e.message)}</div>` }
 }
 
+// ---------- Discrepancias de teléfono (las registra Zapia; aquí se ven y se aclaran) ----------
+async function cargarDiscrepancias() {
+  const { data, error } = await sb.from('discrepancias_telefono')
+    .select('id, fecha_cita, hora_cita, paciente, telefono_a, telefono_b, detalle, registrada_por, registrada_en')
+    .eq('estado', 'abierta').gte('fecha_cita', hoyClinica()).order('fecha_cita').order('hora_cita')
+  if (error) throw error
+  return data || []
+}
+function htmlDiscrepancias(lista) {
+  const puede = rolActual !== 'asistente_virtual'
+  return `<div class="seccion">Teléfono por aclarar <span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span></div>
+    ${lista.length ? `<div class="nota" style="margin-bottom:8px">A estos pacientes <b>no se les manda el aviso de 24 h ni el de 2 h</b> hasta aclarar el número. Zapia las registra aquí; cuando Liz o el doctor definan el número correcto, toca «Aclarada».</div>` +
+      lista.map((d) => `<div class="disc"><b>${esc(d.paciente)}</b> · ${esc(fechaLarga(d.fecha_cita))}${d.hora_cita ? ' · ' + esc(d.hora_cita) : ''}
+        <br>${esc(d.detalle)}
+        ${d.telefono_a || d.telefono_b ? `<br><span style="color:var(--gris)">Números en duda: ${[d.telefono_a, d.telefono_b].filter(Boolean).map(esc).join(' ≠ ')}</span>` : ''}
+        <br><span style="color:var(--gris);font-size:12px">Registró ${esc(d.registrada_por || 'ALEX')} · ${esc(fechaHora(d.registrada_en))}</span>
+        ${puede ? `<br><button class="btn" type="button" data-aclarar="${esc(d.id)}">✓ Aclarada</button>` : ''}</div>`).join('')
+      : '<div class="vacio">Sin discrepancias de teléfono abiertas.</div>'}`
+}
+async function aclararDiscrepancia(id) {
+  const q = prompt('¿Qué se decidió? (quién lo indicó y qué número se usa). Ej.: «Doctor indicó usar el número del chat».')
+  if (q === null) return
+  if (!q.trim()) { toast('Escribe qué se decidió para poder cerrarla'); return }
+  const { data, error } = await sb.from('discrepancias_telefono').update({ estado: 'resuelta', resolucion: q.trim().slice(0, 600) }).eq('id', id).eq('estado', 'abierta').select('id')
+  if (error || !data?.length) { toast('No se pudo aclarar' + (error ? ': ' + error.message : ' (ya estaba aclarada)')); pintar(); return }
+  toast('Marcada como aclarada ✓'); pintar()
+}
+
 // ---------- Contadores de las pestañas ----------
 async function contarAlertas() {
   const pon = (id, n) => { $(id).textContent = n; $(id).classList.toggle('oculto', !n) }
   try {
     const manana = sumaDias(hoyClinica(), 1)
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
-    pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
+    let nd = 0
+    try { nd = (await cargarDiscrepancias()).length } catch { /* tabla sin leer: solo cuenta avisos */ }
+    pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length + nd)
   } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
