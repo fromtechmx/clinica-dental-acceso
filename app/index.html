@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.43.1', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.43.2', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1258,7 +1258,7 @@ function telDeTexto(t) {
   return ''
 }
 const yaEsCita = (b, ids) => ids.some((id) => id === b.uid + '#' + b.inicio || b.uid.startsWith(id))
-const esRecordatorio = (titulo) => /^\s*recordatorio\b/i.test(titulo || '')   // avisos internos de Calendar: no son citas
+const esRecordatorio = (titulo) => /^\s*(recordatorio|bloquead[oa]|no laborable|d[ií]a inh[aá]bil|inh[aá]bil|vacaciones|cerrado)\b/i.test(titulo || '')   // avisos internos y bloqueos de Calendar: no son citas
 function citasDeCalendar(bloques, citasApp) {
   const propios = citasApp.map((c) => c.calendar_event_id).filter(Boolean)
   // Teléfono: el que trae el evento; si no trae, el del catálogo cuando el título empieza con el nombre de UNA sola persona
@@ -2689,7 +2689,7 @@ async function cargarTelFaltantes() {
   if (rc.error) throw rc.error
   if (!catalogo.length) await cargarPacientes()
   const yaCap = new Set((rc.data || []).map((x) => claveN(x.nombre)))
-  const todas = [...citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_ficticia), ...citasDeCalendar(bk, citas).filter((c) => !esRecordatorio(c.paciente))]
+  const todas = [...citas.filter((c) => ACTIVAS.includes(c.estado) && !c.es_ficticia), ...citasDeCalendar(bk, citas).filter((c) => !esRecordatorio(c.paciente) && c.duracion_min <= 8 * 60)]
   const falta = todas.filter((c) => !c.whatsapp && ymdDe(c.inicio) >= hoy && ymdDe(c.inicio) <= hasta)
     .map((c) => ({ nombre: nombreDeTitulo(c.paciente), inicio: c.inicio }))
     .filter((c) => c.nombre.length >= 2 && !yaCap.has(claveN(c.nombre)))
