@@ -123,6 +123,7 @@
   .turnos-lado { display:grid; grid-template-columns:repeat(var(--n, 2), minmax(0, 1fr)); gap:14px; align-items:start; }
   .nombre-turno { font-size:12px; font-weight:700; color:var(--navy); margin:0 0 4px 46px; }
   .cierre { grid-column:2; font-size:11px; color:var(--gris); text-align:center; padding:4px 0 8px; }
+  .alerta-av { background:#FDECEA; color:var(--rojo); border-bottom:2px solid #F3B7B0; padding:8px 14px; font-size:13px; display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
   .fuera { font-size:12px; color:var(--ambar); margin:4px 0 8px; }
   .semana-h { display:grid; grid-template-columns:repeat(var(--cols, 6), minmax(0, 1fr)); gap:8px; }
   .semana-h .dia { padding:6px; min-height:0; }
@@ -395,6 +396,7 @@
       <button data-vista="plan" id="tabPlan">Tratamientos y costo</button>
     </nav>
   </header>
+  <div id="alertaAvisos" class="alerta-av oculto" role="alert"></div>
 
   <main>
     <div class="nav" id="navFechas">
@@ -688,7 +690,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.45.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.46.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -796,7 +798,7 @@ function linkWhats(num) {
 // ---------- Avisos de ALEX: confirmación, 24 h y 2 h ----------
 // Margen antes de dar un aviso por "no registrado". Si Zapia manda el de 24 h a una hora fija la tarde anterior,
 // se ajusta aquí y nada más.
-const TOLERANCIA = { conf_min: 30, h24_antes_h: 20, h2_antes_min: 60 }
+const TOLERANCIA = { conf_min: 30, h24_antes_h: 22, h2_antes_min: 60 }   // 24 h: se alerta 2 h después de su hora programada (22 h antes de la cita); 2 h: a 1 h de la cita
 const AV_TEXTO = { ok: '✓', falta: '✗ No registrado', pend: '… Por enviar', prog: 'Programado', na: 'No aplica', fallo: '✗ Falló' }
 
 /** Estado de los 3 avisos de una cita: ok | fallo | falta | pend | prog | na */
@@ -843,15 +845,96 @@ function avisosDeCal(c) {
   return AVC.filter((a) => new Date(a.inicio).getTime() === t0 && ((a.evento_id && c.uid && uidNorm(a.evento_id) === uidNorm(c.uid)) ||
     (a.paciente && nom && (nom.startsWith(claveN(a.paciente)) || claveN(a.paciente).startsWith(nom)))))
 }
+/** Estado de un aviso (24h | 2h) de una cita de Calendar: ok | fallo | na | falta | prog | sinreg */
+function estadoAvisoCal(c, tipo, ahora = Date.now()) {
+  const av = avisosDeCal(c), a = av.filter((x) => x.tipo === tipo).pop()
+  if (a) return { e: a.resultado === 'enviado' ? 'ok' : a.resultado === 'omitido' ? 'na' : 'fallo', a }
+  const ini = new Date(c.inicio).getTime()
+  if (ini <= ahora || !c.whatsapp) return { e: 'sinreg' }
+  if (tipo === '24h') {   // si la confirmación inicial se mandó con menos de 24 h, el aviso de 24 h no aplica
+    const conf = av.filter((x) => x.tipo === 'confirmacion_inicial').pop()
+    if (conf && new Date(conf.enviado_en).getTime() > ini - 24 * 3600000) return { e: 'na', det: 'Se agendó con menos de 24 h' }
+  }
+  const alertaEn = tipo === '2h' ? ini - TOLERANCIA.h2_antes_min * 60000 : ini - TOLERANCIA.h24_antes_h * 3600000
+  return { e: ahora >= alertaEn ? 'falta' : 'prog' }
+}
 function filaAvisosCal(c) {
   if (esRecordatorio(c.paciente)) return ''
-  const av = avisosDeCal(c), ult = (tipo) => av.filter((a) => a.tipo === tipo).pop()
-  const chip = (nombre, a) => {
-    if (!a) return `<span class="av av-na" title="Zapia no ha registrado este aviso en la app">${nombre}: sin registro</span>`
-    if (a.resultado === 'fallido') return `<span class="av av-falta">${nombre}: ✗ falló · ${esc(horaDe(a.enviado_en))}</span>`
-    return `<span class="av av-ok">${nombre}: ✓ ${esc(ymdDe(a.enviado_en) === hoyClinica() ? horaDe(a.enviado_en) : fechaHora(a.enviado_en))}</span>`
+  const conf = avisosDeCal(c).filter((a) => a.tipo === 'confirmacion_inicial').pop()
+  const chip = (nombre, tipo) => {
+    const s = estadoAvisoCal(c, tipo)
+    if (s.e === 'ok') return `<span class="av av-ok">${nombre}: ✓ ${esc(ymdDe(s.a.enviado_en) === hoyClinica() ? horaDe(s.a.enviado_en) : fechaHora(s.a.enviado_en))}</span>`
+    if (s.e === 'fallo') return `<span class="av av-falta">${nombre}: ✗ falló · ${esc(horaDe(s.a.enviado_en))}</span>`
+    if (s.e === 'na') return `<span class="av av-na" title="${esc(s.det || 'Marcado como «No aplica»')}">${nombre}: no aplica</span>`
+    if (s.e === 'falta') return `<span class="av av-falta" title="Ya pasó la hora y Zapia no lo ha registrado">${nombre}: ✗ no registrado</span>`
+    if (s.e === 'prog') return `<span class="av av-prog">${nombre}: programado</span>`
+    return `<span class="av av-na" title="Zapia no ha registrado este aviso en la app">${nombre}: sin registro</span>`
   }
-  return `<div class="avisos">${ult('confirmacion_inicial') ? chip('Confirmación', ult('confirmacion_inicial')) : ''}${chip('24 h', ult('24h'))}${chip('2 h', ult('2h'))}</div>`
+  const cf = conf ? (conf.resultado === 'fallido' ? `<span class="av av-falta">Confirmación: ✗ falló</span>` : `<span class="av av-ok">Confirmación: ✓ ${esc(ymdDe(conf.enviado_en) === hoyClinica() ? horaDe(conf.enviado_en) : fechaHora(conf.enviado_en))}</span>`) : ''
+  return `<div class="avisos">${cf}${chip('24 h', '24h')}${chip('2 h', '2h')}</div>`
+}
+
+// ---------- Alerta: avisos de 24 h / 2 h sin registrar ----------
+let ALERTA_AV = []
+const noAplicaAv = new Map()
+const TITULO_BASE = document.title
+async function calcularAlertaAvisos() {
+  if (!['admin', 'recepcion', 'doctor'].includes(rolActual)) { ALERTA_AV = []; return }
+  const hoy = hoyClinica(), ahora = Date.now()
+  const [citas, bk] = await Promise.all([cargar(hoy, sumaDias(hoy, 3)), ocupadoCalendar(hoy, sumaDias(hoy, 2)), cargarAvisosCal()])
+  if (!catalogo.length) await cargarPacientes().catch(() => {})
+  const items = []
+  const meta = { '24h': 'aviso de 24 h', '2h': 'aviso de 2 h' }
+  for (const c of citas) {
+    if (!ACTIVAS.includes(c.estado) || c.es_ficticia || new Date(c.inicio).getTime() <= ahora) continue
+    const a = estadoAvisos(c, ahora)
+    for (const [tipo, st] of [['24h', a.h24], ['2h', a.h2]]) {
+      if ((st.e !== 'falta' && st.e !== 'fallo') || AVC.some((x) => x.evento_id === c.id && x.tipo === tipo)) continue
+      items.push({ k: `${c.id}|${tipo}`, tipo, motivo: st.e, nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.id })
+    }
+  }
+  for (const c of citasDeCalendar(bk || [], citas)) {
+    if (esRecordatorio(c.paciente) || c.duracion_min > 8 * 60) continue
+    for (const tipo of ['24h', '2h']) {
+      const st = estadoAvisoCal(c, tipo, ahora)
+      if (st.e !== 'falta' && st.e !== 'fallo') continue
+      if (st.e === 'fallo' && new Date(c.inicio).getTime() <= ahora) continue
+      items.push({ k: `${c.uid}|${c.inicio}|${tipo}`, tipo, motivo: st.e, nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.uid || null })
+    }
+  }
+  items.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
+  ALERTA_AV = items
+  void meta
+}
+function pintarBannerAvisos() {
+  const el = $('alertaAvisos'); if (!el) return
+  const n = ALERTA_AV.length
+  document.title = (n ? `(${n}) ⚠ ` : '') + TITULO_BASE
+  if (!n) { el.classList.add('oculto'); el.innerHTML = ''; return }
+  const txt = ALERTA_AV.slice(0, 3).map((x) => `${esc(x.nombre)} · ${x.tipo === '2h' ? '2 h' : '24 h'} (${esc(ymdDe(x.inicio) === hoyClinica() ? '' : fechaCorta(ymdDe(x.inicio)) + ' ')}${esc(horaDe(x.inicio))})`).join(' · ')
+  el.innerHTML = `<span>⚠ <b>${n} aviso${n === 1 ? '' : 's'} sin enviar:</b> ${txt}${n > 3 ? ` y ${n - 3} más` : ''}</span><button type="button" class="btn" data-veravisos>Ver</button>`
+  el.classList.remove('oculto')
+}
+async function revisarAvisosFaltantes() {
+  try { await calcularAlertaAvisos() } catch { /* solo informativo */ }
+  pintarBannerAvisos()
+}
+function htmlAvisosFaltantes() {
+  noAplicaAv.clear(); ALERTA_AV.forEach((x) => noAplicaAv.set(x.k, x))
+  return `<div class="seccion">Avisos sin enviar <span class="num ${ALERTA_AV.length ? '' : 'oculto'}">${ALERTA_AV.length}</span></div>
+    ${ALERTA_AV.length ? '<div class="nota" style="margin-bottom:8px">Ya pasó la hora de estos avisos y Zapia no los ha registrado en la app (el de 24 h se alerta 2 h después de su hora; el de 2 h, a 1 h de la cita). Avisa al paciente o pídele a Zapia que lo mande. Si no corresponde (p. ej. la cita se agendó con poco tiempo), marca «No aplica».</div>' +
+      ALERTA_AV.map((x) => `<div class="disc" style="background:#FDECEA;border-color:#F3B7B0;border-left-color:#C0392B"><b>${esc(x.nombre)}</b> · ${esc(fechaLarga(ymdDe(x.inicio)))} ${esc(horaDe(x.inicio))}
+        <br>${x.tipo === '2h' ? 'Aviso de 2 h' : 'Aviso de 24 h'}: ${x.motivo === 'fallo' ? '✗ el envío falló' : '✗ no registrado'}
+        <br><button class="btn" type="button" data-noaplicaav="${esc(x.k)}">No aplica</button></div>`).join('')
+      : '<div class="vacio">No hay avisos de 24 h ni de 2 h pendientes de enviar.</div>'}`
+}
+async function marcarNoAplicaAviso(k) {
+  const x = noAplicaAv.get(k); if (!x) { toast('Recarga la página e inténtalo de nuevo'); return }
+  if (!confirm(`¿Marcar el ${x.tipo === '2h' ? 'aviso de 2 h' : 'aviso de 24 h'} de ${x.nombre} como «No aplica»? Queda registrado y no se puede deshacer.`)) return
+  const { data: { user } } = await sb.auth.getUser()
+  const { error } = await sb.from('avisos_calendar').insert({ evento_id: x.evento_id, inicio: x.inicio, paciente: x.nombre.length >= 2 ? x.nombre : null, tipo: x.tipo, canal: 'otro', resultado: 'omitido', detalle: 'No aplica (marcado en la app)', registrado_por: user?.email || '' })
+  if (error) { toast('No se pudo guardar: ' + error.message); return }
+  toast('Marcado como «No aplica» ✓'); await revisarAvisosFaltantes(); pintar()
 }
 
 function filaAvisos(c) {
@@ -1571,6 +1654,8 @@ $('contenido').addEventListener('change', async (e) => {   // meta de ingreso (s
   toast(v && Number(v) > 0 ? 'Meta guardada' : 'Meta quitada'); pintarIndicadores()
 })
 $('contenido').addEventListener('click', (e) => {
+  const nAp = e.target.closest('[data-noaplicaav]')
+  if (nAp) { e.stopPropagation(); marcarNoAplicaAviso(nAp.dataset.noaplicaav); return }
   const gTel = e.target.closest('[data-guardartel]')
   if (gTel) { e.stopPropagation(); guardarTelFaltante(gTel.dataset.guardartel); return }
   const aclarar = e.target.closest('[data-aclarar]')
@@ -2813,7 +2898,7 @@ async function guardarTelFaltante(key) {
 async function pintarPendLiz() {
   const cont = $('contenido')
   cont.innerHTML = '<div class="vacio">Leyendo pendientes…</div>'
-  try { await revisarPaseDeLista(); const [dis, tel] = await Promise.all([cargarDiscrepancias(), cargarTelFaltantes().catch(() => null)]); cont.innerHTML = htmlAsistencia() + htmlDiscrepancias(dis) + (tel ? htmlTelFaltantes(tel) : '<div class="seccion">Teléfonos faltantes</div><div class="vacio" style="color:var(--rojo)">No se pudieron revisar los teléfonos faltantes.</div>') }
+  try { await revisarPaseDeLista(); const [dis, tel] = await Promise.all([cargarDiscrepancias(), cargarTelFaltantes().catch(() => null)]); await revisarAvisosFaltantes(); cont.innerHTML = htmlAvisosFaltantes() + htmlAsistencia() + htmlDiscrepancias(dis) + (tel ? htmlTelFaltantes(tel) : '<div class="seccion">Teléfonos faltantes</div><div class="vacio" style="color:var(--rojo)">No se pudieron revisar los teléfonos faltantes.</div>') }
   catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron leer los pendientes: ${esc(e.message)}</div>` }
 }
 async function aclararDiscrepancia(id) {
@@ -2828,12 +2913,13 @@ async function aclararDiscrepancia(id) {
 // ---------- Contadores de las pestañas ----------
 async function contarAlertas() {
   const pon = (id, n) => { $(id).textContent = n; $(id).classList.toggle('oculto', !n) }
+  await revisarAvisosFaltantes()
   try {
     const manana = sumaDias(hoyClinica(), 1)
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
     pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
   } catch { /* solo informativo */ }
-  try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [], porGuardar: [] })); pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length + (tf.porGuardar?.length || 0)) } catch { /* solo informativo */ }
+  try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [], porGuardar: [] })); pon('numLiz', ALERTA_AV.length + (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length + (tf.porGuardar?.length || 0)) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
     pon('numTrab', t.filter((x) => ABIERTOS_T.includes(x.estado) && !x.es_ficticia).length)
@@ -3792,6 +3878,8 @@ setInterval(async () => {
 
 // Refresca solo cada 2 minutos y al volver a la pestaña, para ver lo que registre ALEX.
 setInterval(() => { revisarPaseDeLista(); if (!document.hidden && seccion !== 'costos' && !previoSucio() && ['velo', 'veloT', 'veloP'].every((v) => $(v).classList.contains('oculto')) && !$('vApp').classList.contains('oculto')) pintar() }, 120000)
+$('alertaAvisos').addEventListener('click', (e) => { if (e.target.closest('[data-veravisos]')) document.querySelector('[data-seccion="pendliz"]')?.click() })
+setInterval(() => { if (!$('vApp').classList.contains('oculto')) revisarAvisosFaltantes() }, 90000)   // la alerta se vigila cada 90 s aunque la pestaña esté en segundo plano
 let tRedim; window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(() => { if (!$('vApp').classList.contains('oculto') && seccion === 'agenda') pintar() }, 300) })
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('vApp').classList.contains('oculto') && seccion !== 'costos' && !previoSucio()) pintar() })   // en Costos no se repinta: borraría lo capturado sin guardar
 
