@@ -679,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.42.1', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.43.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1099,6 +1099,7 @@ function tarjeta(c, conAcciones = false) {
 // ---------- Vistas ----------
 async function pintar() {
   const cont = $('contenido')
+  if (rolActual === 'laboratorio') { await pintarTrabajosLab(); return }
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
   if (!['costos', 'indicadores'].includes(seccion)) claveCostos = ''   // la clave solo vive mientras se está en Costos o Indicadores
@@ -1434,6 +1435,7 @@ const DIAS_ATRAS_PASE = 14
 // No se guardan hasta que alguien las marque (Asistió / No asistió / Cancelada); ahí se crea la cita en la app.
 let pendientesPase = { dias: [], total: 0 }
 async function revisarPaseDeLista() {
+  if (rolActual === 'laboratorio') return
   const hoy = hoyClinica(), ayer = sumaDias(hoy, -1)
   const { data, error } = await sb.from('v_agenda').select('inicio, estado')
     .gte('inicio', inicioDiaUTC(sumaDias(hoy, -DIAS_ATRAS_PASE))).lt('inicio', inicioDiaUTC(hoy)).in('estado', ACTIVAS)
@@ -2029,6 +2031,45 @@ async function pintarTrabajos() {
     cont.innerHTML = `<div class="nota">Tablero de trabajos para Dora Hernández. En rojo, lo que puede afectar una cita. Entregados: últimos ${DIAS_ENTREGADOS} días.</div>` +
       `<div class="kanban">${COLS_T.map(([e, t, sub]) => col(e, t, sub)).join('')}</div>` +
       ($('cCerrados').checked ? `<div class="seccion">Cancelados (${canc.length})</div>` + (canc.length ? `<div class="lista">${canc.map(tarjetaTrabajo).join('')}</div>` : '<div class="vacio">Sin registros.</div>') : '')
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los trabajos: ${esc(e.message)}</div>` }
+}
+
+// Tablero de solo lectura para la proveedora de trabajos (rol «laboratorio»). La base solo le entrega sus trabajos y estas columnas.
+function tarjetaTrabajoLab(t) {
+  const hoy = hoyClinica()
+  const entregado = t.estado !== 'en_laboratorio'
+  let eti = 'Entregado al consultorio', clase = 'listo'
+  if (!entregado) {
+    if (!t.entrega_prometida) { eti = 'Sin fecha prometida'; clase = '' }
+    else if (t.entrega_prometida < hoy) { eti = `Atrasado desde ${fechaMedia(t.entrega_prometida)}`; clase = 'alerta' }
+    else if (t.entrega_prometida === hoy) { eti = 'Debe entregarse hoy'; clase = 'cuidado' }
+    else if (t.entrega_prometida === sumaDias(hoy, 1)) { eti = 'Debe entregarse mañana'; clase = 'cuidado' }
+    else { eti = `Prometido ${fechaMedia(t.entrega_prometida)}`; clase = '' }
+  }
+  const pdf = t.pdf_path ? `<button class="btn" data-pdf="${esc(t.pdf_path)}" type="button">📄 Ver PDF</button>`
+    : t.pdf_drive_url ? `<button class="btn" data-drive="${esc(t.pdf_drive_url)}" type="button">📄 Ver PDF</button>` : ''
+  const corr = t.correccion_pendiente ? `<div class="corr roja">⚠️ <b>Se corrigió este trabajo</b>${t.corregido_en ? ' · ' + esc(fechaHora(t.corregido_en)) : ''}<br>${esc(t.correccion_detalle || '')}</div>` : ''
+  return `<div class="item ${clase}">
+    <div><div class="tit">${t.folio ? 'Folio ' + esc(t.folio) + ' · ' : ''}${esc(t.tipo_trabajo)}${t.cantidad > 1 ? ' × ' + t.cantidad : ''}${t.pieza ? ' · ' + esc(t.pieza) : ''}${t.tono ? ' · tono ' + esc(t.tono) : ''}</div>
+      <div class="det">${esc(t.paciente)}</div>
+      <div class="det">${t.enviado_el ? 'Enviado ' + esc(fechaMedia(t.enviado_el)) : ''}${t.entrega_prometida ? ' · <span class="prom">Prometido ' + esc(fechaMedia(t.entrega_prometida)) + '</span>' : ''}</div></div>
+    <div class="der"><span class="eti ${clase === 'alerta' ? 't-alerta' : clase === 'cuidado' ? 't-cuidado' : clase === 'listo' ? 't-ok' : 't-neutro'}">${esc(eti)}</span></div>
+    ${corr}
+    ${pdf ? `<div class="acciones">${pdf}</div>` : ''}
+  </div>`
+}
+async function pintarTrabajosLab() {
+  const cont = $('contenido')
+  $('tSeccion').textContent = 'Mis trabajos'
+  try {
+    const { data, error } = await sb.rpc('trabajos_laboratorio')
+    if (error) throw error
+    const col = (tit, sub, lista) => `<div class="kcol"><div class="ktit"><span>${tit}</span><span class="kn">${lista.length}</span></div><div class="ksub">${sub}</div>` +
+      (lista.length ? `<div class="lista">${lista.map(tarjetaTrabajoLab).join('')}</div>` : '<div class="kvacio">Nada aquí</div>') + '</div>'
+    const pend = data.filter((t) => t.estado === 'en_laboratorio')
+    const hechos = data.filter((t) => t.estado !== 'en_laboratorio').sort((a, b) => String(b.actualizado_en).localeCompare(String(a.actualizado_en)))
+    cont.innerHTML = `<div class="nota">Solo consulta: aquí ves tus trabajos. Si tienes alguna duda, abre el PDF del trabajo. En rojo, lo que va atrasado o fue corregido.</div>` +
+      `<div class="kanban">${col('Pendientes de entregar', 'Trabajos que el consultorio te envió.', pend)}${col('Ya entregados', 'Entregados al consultorio (últimos 30 días).', hechos)}</div>`
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los trabajos: ${esc(e.message)}</div>` }
 }
 
@@ -3556,8 +3597,17 @@ async function entrar() {
     $('vAcceso').classList.remove('oculto'); return
   }
   $('quien').textContent = acc.nombre || user.email
-  $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
+  $('bMiPin').classList.toggle('oculto', !['recepcion', 'doctor', 'laboratorio'].includes(rol))
   rolActual = rol; ingCal = null; ocMes = null
+  if (rol === 'laboratorio') {   // proveedora de trabajos: solo lee su tablero; nada de agenda, pacientes ni dinero
+    document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('oculto', b.dataset.seccion !== 'trabajos'))
+    ;['bNueva', 'bBloq', 'tabPlan', 'navCerrados', 'navFechas', 'subAgenda'].forEach((id) => $(id)?.classList.add('oculto'))
+    seccion = 'trabajos'
+    $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
+    await pintar()
+    if (acc.debe_cambiar_pin) abrirCambioPin(true)
+    return
+  }
   $('bNueva').classList.toggle('oculto', rol === 'asistente_virtual')
   $('bBloq').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
   $('tabPlan').classList.toggle('oculto', rol === 'asistente_virtual')
