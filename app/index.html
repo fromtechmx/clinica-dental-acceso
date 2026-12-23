@@ -370,13 +370,13 @@
       <button id="bSalir" type="button">Salir</button>
     </div>
     <nav class="secciones">
-      <button data-seccion="agenda" class="activa">1 · Agenda</button>
-      <button data-seccion="cobros" id="navCobros">2 · Cobros <span class="num oculto" id="numCob"></span></button>
-      <button data-seccion="pacientes">3 · Pacientes <span class="num oculto" id="numPac"></span></button>
-      <button data-seccion="trabajos">4 · Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
-      <button data-seccion="insumos">5 · <span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
-      <button data-seccion="indicadores">6 · <span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
-      <button data-seccion="costos" id="navCostos" class="oculto">7 · Costos</button>
+      <button data-seccion="agenda" class="activa">Agenda</button>
+      <button data-seccion="cobros" id="navCobros">Cobros <span class="num oculto" id="numCob"></span></button>
+      <button data-seccion="pacientes">Pacientes <span class="num oculto" id="numPac"></span></button>
+      <button data-seccion="trabajos">Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
+      <button data-seccion="insumos"><span class="largo">Pedidos de </span>Insumos <span class="num oculto" id="numIns"></span></button>
+      <button data-seccion="indicadores"><span class="largo">Indicadores</span><span class="corto">Reportes</span></button>
+      <button data-seccion="costos" id="navCostos" class="oculto">Costos</button>
     </nav>
     <nav class="pestanas" id="subAgenda">
       <button data-vista="dia" class="activa">Día</button>
@@ -678,7 +678,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.39.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.39.1', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2359,7 +2359,7 @@ function pantallaClave(titulo, configurada) {
     ${crear ? '<input id="gClave2" type="password" autocomplete="new-password" placeholder="Repite la clave" required style="width:100%;margin-top:8px;padding:10px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit">' : ''}
     <div class="error" id="gError" style="margin-top:6px"></div>
     <div class="acciones" style="margin-top:8px"><button class="btn prim" type="submit">${crear ? 'Crear clave y entrar' : 'Abrir'}</button></div>
-    ${!configurada && !crear ? '<div class="det" style="margin-top:8px">Aún no hay clave: el doctor debe crearla desde 7 · Costos.</div>' : ''}</form>`
+    ${!configurada && !crear ? '<div class="det" style="margin-top:8px">Aún no hay clave: el doctor debe crearla desde Costos.</div>' : ''}</form>`
   $('gClave').focus()
   $('fClaveGate').addEventListener('submit', async (e) => {
     e.preventDefault(); $('gError').textContent = ''
@@ -2505,7 +2505,7 @@ function htmlUtilidad(u, r) {
   return `<div class="kpis"><div class="kpi"><div class="v">${u.cobradoCon ? esc(pesos(u.utilidad)) : '—'}</div><div class="t">Utilidad bruta · ${esc(r.nombre.toLowerCase())}</div>
       <div class="s">${u.cobradoCon ? `${margen}% de margen · cobrado ${esc(pesos(u.cobradoCon))} − costo ${esc(pesos(u.costo))}` : 'Sin cobros con costo capturado'}</div></div>
     <div class="kpi ${cob !== null && cob < 100 ? 'alerta' : ''}"><div class="v">${cob === null ? '—' : cob + '%'}</div><div class="t">Cobrado con costo capturado</div>
-      <div class="s">${u.sinCosto.length ? `Faltan costos de: ${esc(u.sinCosto.slice(0, 6).join(', '))}${u.sinCosto.length > 6 ? '…' : ''}. Captúralos en 7 · Costos.` : u.cobradoTotal ? 'Todos los conceptos cobrados tienen costo.' : ''}</div></div></div>
+      <div class="s">${u.sinCosto.length ? `Faltan costos de: ${esc(u.sinCosto.slice(0, 6).join(', '))}${u.sinCosto.length > 6 ? '…' : ''}. Captúralos en Costos.` : u.cobradoTotal ? 'Todos los conceptos cobrados tienen costo.' : ''}</div></div></div>
     <div class="det" style="font-size:12px;color:var(--gris);margin:-4px 0 10px">Utilidad bruta = cobrado (pagos de la app) − costo de materiales y laboratorio de lo cobrado; no incluye gastos fijos (renta, sueldos, luz). Solo cuenta cobros donde todos los conceptos tienen costo. El costo de cada cobro se reparte en proporción a lo pagado: un abono de brackets lleva su parte. No incluye los ingresos históricos cargados a mano ni lo cobrado sin concepto.</div>`
 }
 async function pintarIndicadores() {
@@ -2513,7 +2513,7 @@ async function pintarIndicadores() {
   let avisoClave = ''
   if (!claveCostos) {
     if (await claveConfigurada()) { pantallaClave('Indicadores', true); return }
-    if (rolActual === 'doctor') avisoClave = '<div class="nota" style="margin-bottom:10px">🔒 Indicadores y Costos aún no tienen clave. Créala en <b>7 · Costos</b> para que solo tú puedas abrirlos y para ver la utilidad bruta.</div>'
+    if (rolActual === 'doctor') avisoClave = '<div class="nota" style="margin-bottom:10px">🔒 Indicadores y Costos aún no tienen clave. Créala en <b>Costos</b> para que solo tú puedas abrirlos y para ver la utilidad bruta.</div>'
   }
   const r = rangoPeriodo(periodo)
   const barraInd = claveCostos ? barraCandado() : ''
