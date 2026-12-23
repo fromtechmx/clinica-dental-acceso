@@ -688,7 +688,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.44.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.44.1', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2808,7 +2808,7 @@ async function contarAlertas() {
   try { const tf = await cargarTelFaltantes().catch(() => ({ faltan: [], porGuardar: [] })); pon('numLiz', (await cargarDiscrepancias()).length + (pendientesPase.total || 0) + tf.faltan.length + (tf.porGuardar?.length || 0)) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
-    pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
+    pon('numTrab', t.filter((x) => ABIERTOS_T.includes(x.estado) && !x.es_ficticia).length)
   } catch { /* solo informativo */ }
   try {
     const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
