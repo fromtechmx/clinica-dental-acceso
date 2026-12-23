@@ -329,6 +329,15 @@
   .kcol .kvacio { text-align:center; color:var(--gris); font-size:12px; padding:18px 6px; }
   @media (min-width:900px) { .kanban { grid-auto-flow:row; grid-template-columns:repeat(4, 1fr); grid-auto-columns:auto; overflow:visible; } }
   .prom { background: #fff1b8; color: #5b4300; font-weight: 700; border-radius: 6px; padding: 1px 7px; }
+  .chkgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+  .chkfila{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--linea,#e3e8ec)}
+  .chkfila:last-child{border-bottom:0}
+  .chktxt{flex:1;min-width:0;overflow-wrap:anywhere}
+  .chkcaja{font-size:26px;line-height:1;background:none;border:0;padding:4px 6px;cursor:pointer;color:var(--azul-osc,#0b4a5e)}
+  .chkcaja.ok{color:var(--verde,#2e7d1c);cursor:default}
+  .chkx{background:none;border:0;color:var(--gris,#6b7b86);font-size:16px;padding:6px 8px;cursor:pointer}
+  .chkfila.llego{opacity:.6}
+  .chkadd{display:flex;gap:6px;margin-top:8px}.chkadd input{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -679,7 +688,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.43.2', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.44.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1550,6 +1559,10 @@ $('contenido').addEventListener('click', (e) => {
   if (verPdf) { e.stopPropagation(); abrirPdfTrabajo(verPdf.dataset.pdf); return }
   const accT = e.target.closest('[data-acct]')
   if (accT) { e.stopPropagation(); accionTrabajo(accT.dataset.id, accT.dataset.acct); return }
+  const insB = e.target.closest('[data-insu]')
+  if (insB) { e.stopPropagation(); cambiarInsumo(insB.dataset.insu, insB.dataset.nuevo); return }
+  const insAdd = e.target.closest('[data-insadd]')
+  if (insAdd) { e.stopPropagation(); agregarInsumo(insAdd.dataset.insadd); return }
   const accP = e.target.closest('[data-accp]')
   if (accP) { e.stopPropagation(); accionPedido(accP.dataset.id, accP.dataset.accp); return }
   const it = e.target.closest('[data-trab]')
@@ -2189,6 +2202,47 @@ function tarjetaPedido(p) {
   </div>`
 }
 
+// Checklist por proveedor: lo que falta pedir (lo anota Zapia o Liz). pendiente → pedido → llegó.
+async function htmlChecklistInsumos() {
+  const [rp, ri] = await Promise.all([
+    sb.from('insumos_proveedores').select('codigo, nombre, dia_pedido').eq('activo', true).order('codigo'),
+    sb.from('insumos_pendientes').select('id, proveedor, producto, cantidad, urgente, estado, pedido_el, llego_el, creado_en')
+      .or(`estado.in.(pendiente,pedido)${$('cCerrados').checked ? `,and(estado.eq.llego,llego_el.gte.${sumaDias(hoyClinica(), -14)})` : ''}`).order('creado_en').limit(500)])
+  if (rp.error) throw rp.error
+  if (ri.error) throw ri.error
+  const puede = rolActual !== 'asistente_virtual'
+  const fila = (x) => {
+    const q = x.cantidad ? ` · ${esc(x.cantidad)}` : ''
+    const urg = x.urgente && x.estado !== 'llego' ? ' <span class="eti t-alerta">URGENTE</span>' : ''
+    if (x.estado === 'pendiente') return `<div class="chkfila"><button type="button" class="chkcaja" ${puede ? `data-insu="${esc(x.id)}" data-nuevo="pedido"` : 'disabled'} aria-label="Marcar como pedido: ${esc(x.producto)}">☐</button><div class="chktxt"><b>${esc(x.producto)}</b>${q}${urg}</div>${puede ? `<button type="button" class="chkx" data-insu="${esc(x.id)}" data-nuevo="cancelado" aria-label="Quitar ${esc(x.producto)}">✕</button>` : ''}</div>`
+    if (x.estado === 'pedido') return `<div class="chkfila pedido"><span class="chkcaja ok">☑</span><div class="chktxt"><b>${esc(x.producto)}</b>${q}${urg}<div class="det">Pedido ${x.pedido_el ? esc(fechaMedia(x.pedido_el)) : ''} · falta que llegue</div></div>${puede ? `<button type="button" class="btn ok" data-insu="${esc(x.id)}" data-nuevo="llego">✓ Llegó</button>` : ''}</div>`
+    return `<div class="chkfila llego"><span class="chkcaja ok">✓</span><div class="chktxt"><s>${esc(x.producto)}</s>${q}<div class="det">Llegó ${x.llego_el ? esc(fechaMedia(x.llego_el)) : ''}</div></div></div>`
+  }
+  const cards = rp.data.map((pv) => {
+    const lista = ri.data.filter((x) => x.proveedor === pv.codigo)
+    const pend = lista.filter((x) => x.estado === 'pendiente'), resto = lista.filter((x) => x.estado !== 'pendiente')
+    return `<div class="kcol chkprov"><div class="ktit"><span>${esc(pv.codigo)} · ${esc(pv.nombre)}</span><span class="kn">${pend.length}</span></div>
+      <div class="ksub">${pv.dia_pedido ? `Se pide los ${esc(pv.dia_pedido)}` : 'Sin día fijo de pedido'} · ${pend.length} por pedir</div>
+      <div class="lista">${pend.map(fila).join('')}${resto.map(fila).join('')}${lista.length ? '' : '<div class="kvacio">Nada pendiente</div>'}</div>
+      ${puede ? `<div class="chkadd"><input type="text" data-insnuevo="${esc(pv.codigo)}" maxlength="200" placeholder="Agregar artículo…" aria-label="Agregar artículo a ${esc(pv.codigo)}"><button type="button" class="btn" data-insadd="${esc(pv.codigo)}">Agregar</button></div>` : ''}</div>`
+  }).join('')
+  return `<div class="seccion">Checklist por proveedor</div><div class="nota">Lo que falta pedir. Toca el cuadro cuando ya se pidió; cuando llegue, toca «Llegó». Zapia también agrega aquí lo que le avisen.</div><div class="chkgrid">${cards}</div><div class="seccion">Pedidos completos</div>`
+}
+async function cambiarInsumo(id, estado) {
+  if (estado === 'cancelado' && !confirm('¿Quitar este artículo de la lista?')) return
+  const { data, error } = await sb.from('insumos_pendientes').update({ estado }).eq('id', id).select('id')
+  if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
+  toast({ pedido: 'Marcado como pedido', llego: 'Marcado como llegó', cancelado: 'Quitado de la lista' }[estado]); pintar()
+}
+async function agregarInsumo(codigo) {
+  const inp = document.querySelector(`[data-insnuevo="${codigo}"]`); const producto = (inp?.value || '').trim()
+  if (producto.length < 2) { toast('Escribe el nombre del artículo'); return }
+  const { data, error } = await sb.from('insumos_pendientes').insert({ proveedor: codigo, producto, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
+  if (error) { toast(error.code === '23505' ? 'Ya está en la lista de ' + codigo : 'No se pudo agregar: ' + error.message); return }
+  toast('Agregado a ' + codigo); pintar()
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target?.dataset?.insnuevo) { e.preventDefault(); agregarInsumo(e.target.dataset.insnuevo) } })
+
 async function pintarInsumos() {
   const cont = $('contenido')
   $('tSeccion').textContent = 'Pedidos de insumos a proveedores'; $('tCerrados').textContent = 'Ver recibidos y cancelados'
@@ -2200,7 +2254,8 @@ async function pintarInsumos() {
     const g = (k) => pedCache.filter((p) => situacionPedido(p).grupo === k)
     const bloque = (tit, lista, vacio, contar) => `<div class="seccion">${tit} ${contar ? `<span class="num ${lista.length ? '' : 'oculto'}">${lista.length}</span>` : `(${lista.length})`}</div>` +
       (lista.length ? `<div class="lista">${lista.map(tarjetaPedido).join('')}</div>` : `<div class="vacio">${vacio}</div>`)
-    cont.innerHTML = `<div class="nota">Lo que hay que pedir y lo que está en camino. Pedidos de rutina: <b>TEPA los lunes</b> y <b>AGS los jueves</b>. Al llegar, márcalo como completo o incompleto para no perder el faltante.</div>` +
+    const checklist = await htmlChecklistInsumos()
+    cont.innerHTML = checklist + `<div class="nota">Lo que hay que pedir y lo que está en camino. Pedidos de rutina: <b>TEPA los lunes</b> y <b>AGS los jueves</b>. Al llegar, márcalo como completo o incompleto para no perder el faltante.</div>` +
       bloque('Atrasados', g('atrasado'), 'Ningún pedido atrasado.', true) +
       bloque('Por pedir', g('pedir'), 'Nada por pedir.', true) +
       bloque('Llegaron incompletos', g('incompleto'), 'Nada incompleto.') +
@@ -2757,7 +2812,8 @@ async function contarAlertas() {
   } catch { /* solo informativo */ }
   try {
     const { data } = await sb.from('pedidos_insumos').select('estado, entrega_esperada, urgente').in('estado', ABIERTOS_P)
-    pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length)
+    const { count: porPedir } = await sb.from('insumos_pendientes').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente')
+    pon('numIns', (data || []).filter((p) => situacionPedido(p).grupo === 'atrasado' || (p.estado === 'por_pedir' && p.urgente)).length + (porPedir || 0))
   } catch { /* solo informativo */ }
   if (puedeCobrar()) {
     try {
