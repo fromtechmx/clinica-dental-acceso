@@ -338,6 +338,7 @@
   .chkcaja.ok{color:var(--verde,#2e7d1c);cursor:default}
   .chkx{background:none;border:0;color:var(--gris,#6b7b86);font-size:16px;padding:6px 8px;cursor:pointer}
   .chkfila.llego{opacity:.6}
+  .chkcat{margin-top:8px;font-size:13px}.chkcat summary{cursor:pointer;color:var(--gris,#6b7b86);padding:4px 0}.chkchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chkchips .chip{border:1px solid #CCD3DE;background:#fff;color:var(--navy);border-radius:16px;padding:6px 10px;font-size:13px;cursor:pointer}
   .chkadd{display:flex;gap:6px;margin-top:8px}.chkadd input{flex:1;min-width:0}
 </style>
 </head>
@@ -690,7 +691,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.46.2', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.47.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1676,6 +1677,8 @@ $('contenido').addEventListener('click', (e) => {
   if (accT) { e.stopPropagation(); accionTrabajo(accT.dataset.id, accT.dataset.acct); return }
   const insB = e.target.closest('[data-insu]')
   if (insB) { e.stopPropagation(); cambiarInsumo(insB.dataset.insu, insB.dataset.nuevo); return }
+  const catAdd = e.target.closest('[data-catadd]')
+  if (catAdd) { e.stopPropagation(); agregarInsumo(catAdd.dataset.catadd, catAdd.dataset.prod); return }
   const insAdd = e.target.closest('[data-insadd]')
   if (insAdd) { e.stopPropagation(); agregarInsumo(insAdd.dataset.insadd); return }
   const accP = e.target.closest('[data-accp]')
@@ -2319,10 +2322,11 @@ function tarjetaPedido(p) {
 
 // Checklist por proveedor: lo que falta pedir (lo anota Zapia o Liz). pendiente → pedido → llegó.
 async function htmlChecklistInsumos() {
-  const [rp, ri] = await Promise.all([
+  const [rp, ri, rcat] = await Promise.all([
     sb.from('insumos_proveedores').select('codigo, nombre, dia_pedido').eq('activo', true).order('codigo'),
     sb.from('insumos_pendientes').select('id, proveedor, producto, cantidad, urgente, estado, pedido_el, llego_el, creado_en')
-      .or(`estado.in.(pendiente,pedido)${$('cCerrados').checked ? `,and(estado.eq.llego,llego_el.gte.${sumaDias(hoyClinica(), -14)})` : ''}`).order('creado_en').limit(500)])
+      .or(`estado.in.(pendiente,pedido)${$('cCerrados').checked ? `,and(estado.eq.llego,llego_el.gte.${sumaDias(hoyClinica(), -14)})` : ''}`).order('creado_en').limit(500),
+    sb.from('insumos_catalogo').select('proveedor, producto').eq('activo', true).order('producto').limit(500)])
   if (rp.error) throw rp.error
   if (ri.error) throw ri.error
   const puede = rolActual !== 'asistente_virtual'
@@ -2336,10 +2340,13 @@ async function htmlChecklistInsumos() {
   const cards = rp.data.map((pv) => {
     const lista = ri.data.filter((x) => x.proveedor === pv.codigo)
     const pend = lista.filter((x) => x.estado === 'pendiente'), resto = lista.filter((x) => x.estado !== 'pendiente')
+    const abiertos = new Set(lista.filter((x) => x.estado === 'pendiente' || x.estado === 'pedido').map((x) => claveN(x.producto)))
+    const frec = (rcat.data || []).filter((c) => c.proveedor === pv.codigo && !abiertos.has(claveN(c.producto)))
+    const catHtml = puede && frec.length ? `<details class="chkcat"><summary>Artículos frecuentes (${frec.length})</summary><div class="chkchips">${frec.map((c) => `<button type="button" class="chip" data-catadd="${esc(pv.codigo)}" data-prod="${esc(c.producto)}">+ ${esc(c.producto)}</button>`).join('')}</div></details>` : ''
     return `<div class="kcol chkprov"><div class="ktit"><span>${esc(pv.codigo)} · ${esc(pv.nombre)}</span><span class="kn">${pend.length}</span></div>
       <div class="ksub">${pv.dia_pedido ? `Se pide los ${esc(pv.dia_pedido)}` : 'Sin día fijo de pedido'} · ${pend.length} por pedir</div>
       <div class="lista">${pend.map(fila).join('')}${resto.map(fila).join('')}${lista.length ? '' : '<div class="kvacio">Nada pendiente</div>'}</div>
-      ${puede ? `<div class="chkadd"><input type="text" data-insnuevo="${esc(pv.codigo)}" maxlength="200" placeholder="Agregar artículo…" aria-label="Agregar artículo a ${esc(pv.codigo)}"><button type="button" class="btn" data-insadd="${esc(pv.codigo)}">Agregar</button></div>` : ''}</div>`
+      ${puede ? `<div class="chkadd"><input type="text" data-insnuevo="${esc(pv.codigo)}" maxlength="200" placeholder="Agregar artículo…" aria-label="Agregar artículo a ${esc(pv.codigo)}"><button type="button" class="btn" data-insadd="${esc(pv.codigo)}">Agregar</button></div>${catHtml}` : ''}</div>`
   }).join('')
   return `<div class="seccion">Checklist por proveedor</div><div class="nota">Lo que falta pedir. Toca el cuadro cuando ya se pidió; cuando llegue, toca «Llegó». Zapia también agrega aquí lo que le avisen.</div><div class="chkgrid">${cards}</div><div class="seccion">Pedidos completos</div>`
 }
@@ -2349,8 +2356,8 @@ async function cambiarInsumo(id, estado) {
   if (error || !data?.length) { toast('No se pudo actualizar' + (error ? ': ' + error.message : '')); return }
   toast({ pedido: 'Marcado como pedido', llego: 'Marcado como llegó', cancelado: 'Quitado de la lista' }[estado]); pintar()
 }
-async function agregarInsumo(codigo) {
-  const inp = document.querySelector(`[data-insnuevo="${codigo}"]`); const producto = (inp?.value || '').trim()
+async function agregarInsumo(codigo, dado) {
+  const inp = document.querySelector(`[data-insnuevo="${codigo}"]`); const producto = (dado || inp?.value || '').trim()
   if (producto.length < 2) { toast('Escribe el nombre del artículo'); return }
   const { data, error } = await sb.from('insumos_pendientes').insert({ proveedor: codigo, producto, creado_por: (await sb.auth.getUser()).data.user.email }).select('id')
   if (error) { toast(error.code === '23505' ? 'Ya está en la lista de ' + codigo : 'No se pudo agregar: ' + error.message); return }
