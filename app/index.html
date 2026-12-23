@@ -688,7 +688,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.44.1', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.45.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -826,6 +826,32 @@ function estadoAvisos(c, ahora = Date.now()) {
     h24: rec(c.aviso_24h_en, c.aviso_24h_resultado, 24, TOLERANCIA.h24_antes_h * 3600000),
     h2: rec(c.aviso_2h_en, c.aviso_2h_resultado, 2, TOLERANCIA.h2_antes_min * 60000),
   }
+}
+
+// Avisos de citas que viven solo en Calendar: los registra Zapia (herramienta registrar_recordatorio_enviado con evento_id + inicio).
+let AVC = []
+async function cargarAvisosCal() {
+  try {
+    const { data } = await sb.from('avisos_calendar').select('evento_id, inicio, paciente, tipo, resultado, enviado_en')
+      .gte('inicio', inicioDiaUTC(sumaDias(hoyClinica(), -3))).lt('inicio', inicioDiaUTC(sumaDias(hoyClinica(), 15))).order('enviado_en').limit(1000)
+    AVC = data || []
+  } catch { AVC = [] }
+}
+const uidNorm = (u) => String(u || '').split('@')[0].toLowerCase()
+function avisosDeCal(c) {
+  const t0 = new Date(c.inicio).getTime(), nom = claveN(nombreDeTitulo(c.paciente))
+  return AVC.filter((a) => new Date(a.inicio).getTime() === t0 && ((a.evento_id && c.uid && uidNorm(a.evento_id) === uidNorm(c.uid)) ||
+    (a.paciente && nom && (nom.startsWith(claveN(a.paciente)) || claveN(a.paciente).startsWith(nom)))))
+}
+function filaAvisosCal(c) {
+  if (esRecordatorio(c.paciente)) return ''
+  const av = avisosDeCal(c), ult = (tipo) => av.filter((a) => a.tipo === tipo).pop()
+  const chip = (nombre, a) => {
+    if (!a) return `<span class="av av-na" title="Zapia no ha registrado este aviso en la app">${nombre}: sin registro</span>`
+    if (a.resultado === 'fallido') return `<span class="av av-falta">${nombre}: ✗ falló · ${esc(horaDe(a.enviado_en))}</span>`
+    return `<span class="av av-ok">${nombre}: ✓ ${esc(ymdDe(a.enviado_en) === hoyClinica() ? horaDe(a.enviado_en) : fechaHora(a.enviado_en))}</span>`
+  }
+  return `<div class="avisos">${ult('confirmacion_inicial') ? chip('Confirmación', ult('confirmacion_inicial')) : ''}${chip('24 h', ult('24h'))}${chip('2 h', ult('2h'))}</div>`
 }
 
 function filaAvisos(c) {
@@ -1068,6 +1094,7 @@ function tarjetaCal(c) {
     <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>
     <div><div class="pac">${esc(c.paciente)}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
+    <div style="grid-column:1/-1">${filaAvisosCal(c)}</div>
     ${paso ? `<div style="grid-column:1/-1"><label class="det" style="display:block;margin-bottom:3px">WhatsApp del paciente${!tel ? ' · falta: captúralo si lo tienes' : porValidar ? ' · por validar: confírmalo' : ''}</label>
       <div style="display:flex;gap:6px"><select data-calpais="${esc(c.id)}" style="width:112px;flex:none;padding:9px 6px;border:1.5px solid #B7C6CA;border-radius:8px;font:inherit;background:#fff">
         <option value="+52" ${tel?.pais !== '+1' ? 'selected' : ''}>🇲🇽 +52</option><option value="+1" ${tel?.pais === '+1' ? 'selected' : ''}>🇺🇸 +1</option></select>
@@ -1124,6 +1151,7 @@ async function pintar() {
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista))
   $('navFechas').classList.toggle('oculto', ['pendientes', 'plan'].includes(vista))
   const verCanc = $('cCanceladas').checked
+  await cargarAvisosCal()
   try {
     if (vista === 'dia') {
       $('tFecha').textContent = mayus(fechaLarga(fecha)) + (fecha === hoyClinica() ? ' · hoy' : '')
