@@ -371,6 +371,7 @@
     </div>
     <nav class="secciones">
       <button data-seccion="agenda" class="activa">Agenda</button>
+      <button data-seccion="pendliz">Pendientes<span class="largo"> para Liz</span> <span class="num oculto" id="numLiz"></span></button>
       <button data-seccion="cobros" id="navCobros">Cobros <span class="num oculto" id="numCob"></span></button>
       <button data-seccion="pacientes">Pacientes <span class="num oculto" id="numPac"></span></button>
       <button data-seccion="trabajos">Trabajos<span class="largo"> pendientes</span> <span class="num oculto" id="numTrab"></span></button>
@@ -678,7 +679,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.39.2', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.40.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1101,10 +1102,11 @@ async function pintar() {
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
   if (!['costos', 'indicadores'].includes(seccion)) claveCostos = ''   // la clave solo vive mientras se está en Costos o Indicadores
-  $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || seccion === 'costos')
+  $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || ['costos', 'pendliz'].includes(seccion))
   $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente', cobros: '+ Nuevo cobro' }[seccion]
   $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
   if (seccion === 'costos') { $('navFechas').classList.add('oculto'); await pintarCostos(); return }
+  if (seccion === 'pendliz') { $('navFechas').classList.add('oculto'); await pintarPendLiz(); contarAlertas(); return }
   if (seccion === 'indicadores') { $('navFechas').classList.add('oculto'); await pintarIndicadores(); contarAlertas(); return }
   if (seccion === 'pacientes') { $('navFechas').classList.add('oculto'); await pintarPacientes(); contarAlertas(); return }
   if (seccion === 'cobros') { $('navFechas').classList.add('oculto'); await pintarCobros(); return }
@@ -1179,9 +1181,7 @@ async function pintar() {
       const sinAviso = citasCache.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido')
       const sinConf = citasCache.filter((c) => c.estado !== 'confirmada' && !sinAviso.includes(c))
       const conf = citasCache.filter((c) => c.estado === 'confirmada')
-      let discs = [], discErr = ''
-      try { discs = await cargarDiscrepancias() } catch (e) { discErr = e.message }
-      cont.innerHTML = (discErr ? `<div class="nota" style="color:var(--rojo);margin-bottom:8px">No se pudieron leer las discrepancias de teléfono: ${esc(discErr)}</div>` : htmlDiscrepancias(discs)) + `
+      cont.innerHTML = `
         <div class="nota">Citas de <b>${esc(fechaLarga(manana))}</b>. Si una cita dice <b>"Sin aviso de ALEX"</b>, el recordatorio no quedó registrado: escríbele al paciente directamente.</div>
         <div class="seccion">Sin aviso de ALEX <span class="num ${sinAviso.length ? '' : 'oculto'}">${sinAviso.length}</span></div>
         ${sinAviso.length ? `<div class="lista">${sinAviso.map((c) => tarjeta(c, true)).join('')}</div>` : '<div class="vacio">Todas tienen aviso registrado.</div>'}
@@ -2626,6 +2626,12 @@ function htmlDiscrepancias(lista) {
         ${puede ? `<br><span style="color:var(--gris);font-size:12px">Cuando ya esté resuelta, presiona «Marcar aclarada».</span><br><button class="btn" type="button" data-aclarar="${esc(d.id)}">Marcar aclarada</button>` : ''}</div>`).join('')
       : '<div class="vacio">Sin discrepancias de teléfono abiertas.</div>'}`
 }
+async function pintarPendLiz() {
+  const cont = $('contenido')
+  cont.innerHTML = '<div class="vacio">Leyendo pendientes…</div>'
+  try { cont.innerHTML = htmlDiscrepancias(await cargarDiscrepancias()) }
+  catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron leer los pendientes: ${esc(e.message)}</div>` }
+}
 async function aclararDiscrepancia(id) {
   const q = prompt('¿Qué se decidió? (quién lo indicó y qué número se usa). Ej.: «Doctor indicó usar el número del chat».')
   if (q === null) return
@@ -2641,10 +2647,9 @@ async function contarAlertas() {
   try {
     const manana = sumaDias(hoyClinica(), 1)
     const lista = (await cargar(manana, sumaDias(manana, 1))).filter((c) => ACTIVAS.includes(c.estado))
-    let nd = 0
-    try { nd = (await cargarDiscrepancias()).length } catch { /* tabla sin leer: solo cuenta avisos */ }
-    pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length + nd)
+    pon('numPend', lista.filter((c) => !c.ultimo_recordatorio_en || c.ultimo_recordatorio_resultado === 'fallido').length)
   } catch { /* solo informativo */ }
+  try { pon('numLiz', (await cargarDiscrepancias()).length) } catch { /* solo informativo */ }
   try {
     const t = await cargarTrabajos(false)
     pon('numTrab', t.filter((x) => ['riesgo', 'atrasado'].includes(situacionTrabajo(x).grupo)).length)
