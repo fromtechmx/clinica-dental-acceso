@@ -690,7 +690,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.46.1', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.46.2', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -2875,8 +2875,8 @@ function htmlTelFaltantes(r) {
     ${r.faltan.length ? `<div class="nota" style="margin-bottom:8px">Citas de los próximos ${DIAS_TEL_FALTANTE} días sin teléfono. Captúralo aquí y Zapia lo guarda en los contactos del doctor.</div>` +
       r.faltan.map((c, i) => `<div class="disc" style="background:#EEF5FB;border-color:#B9D3EA;border-left-color:#0D8FC4"><b>${esc(fechaLarga(ymdDe(c.inicio)))}</b> · ${esc(horaDe(c.inicio))}
         <br><input type="text" data-tfnom="tf${i}" value="${esc(c.nombre)}" maxlength="120" aria-label="Nombre del paciente" style="width:100%;margin:4px 0">
-        <div style="display:flex;gap:6px"><select data-tfpais="tf${i}" aria-label="País"><option value="+52">MX +52</option><option value="+1">US +1</option></select>
-        <input type="tel" inputmode="numeric" data-tf="tf${i}" placeholder="10 dígitos" maxlength="16" aria-label="Teléfono" style="flex:1"></div>
+        <div style="display:flex;gap:6px;align-items:stretch"><select data-tfpais="tf${i}" aria-label="País" style="flex:0 0 auto;width:auto;min-width:92px"><option value="+52">MX +52</option><option value="+1">US +1</option></select>
+        <input type="tel" inputmode="numeric" data-tf="tf${i}" placeholder="10 dígitos" maxlength="16" aria-label="Teléfono" style="flex:1 1 0;min-width:0;width:auto"></div>
         ${puede ? `<button class="btn" type="button" data-guardartel="tf${i}">Guardar teléfono</button>` : ''}</div>`).join('')
       : '<div class="vacio">Todas las citas próximas tienen teléfono.</div>'}
     <div class="seccion">Guardar en Google Contacts <span class="num ${r.porGuardar.length ? '' : 'oculto'}">${r.porGuardar.length}</span></div>
