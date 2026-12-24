@@ -700,7 +700,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.49.3', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.49.4', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -846,7 +846,7 @@ function estadoAvisos(c, ahora = Date.now()) {
 let AVC = []
 async function cargarAvisosCal() {
   try {
-    const { data } = await sb.from('avisos_calendar').select('evento_id, inicio, paciente, tipo, resultado, enviado_en')
+    const { data } = await sb.from('avisos_calendar').select('evento_id, inicio, paciente, tipo, resultado, enviado_en, detalle')
       .gte('inicio', inicioDiaUTC(sumaDias(hoyClinica(), -3))).lt('inicio', inicioDiaUTC(sumaDias(hoyClinica(), 15))).order('enviado_en').limit(1000)
     AVC = data || []
   } catch { AVC = [] }
@@ -858,6 +858,12 @@ function avisosDeCal(c) {
     (a.paciente && nom && (nom.startsWith(claveN(a.paciente)) || claveN(a.paciente).startsWith(nom)))))
 }
 /** Estado de un aviso (24h | 2h) de una cita de Calendar: ok | fallo | na | falta | prog | sinreg */
+// Causa del fallo en español: Zapia a veces la guarda con el texto original de WhatsApp (en inglés)
+function causaEs(det) {
+  const t = String(det || '').trim(); if (!t) return ''
+  if (/does not appear to be on whatsapp|not on whatsapp|no aparece registrado en whatsapp|no est[aá] registrado en whatsapp/i.test(t)) return 'El número no está registrado en WhatsApp.'
+  return t.length > 220 ? t.slice(0, 217) + '…' : t
+}
 function estadoAvisoCal(c, tipo, ahora = Date.now()) {
   const av = avisosDeCal(c), a = av.filter((x) => x.tipo === tipo).pop()
   if (a) return { e: a.resultado === 'enviado' ? 'ok' : a.resultado === 'omitido' ? 'na' : 'fallo', a }
@@ -876,7 +882,7 @@ function filaAvisosCal(c) {
   const chip = (nombre, tipo) => {
     const s = estadoAvisoCal(c, tipo)
     if (s.e === 'ok') return `<span class="av av-ok">${nombre}: ✓ ${esc(ymdDe(s.a.enviado_en) === hoyClinica() ? horaDe(s.a.enviado_en) : fechaHora(s.a.enviado_en))}</span>`
-    if (s.e === 'fallo') return `<span class="av av-falta">${nombre}: ✗ falló · ${esc(horaDe(s.a.enviado_en))}</span>`
+    if (s.e === 'fallo') return `<span class="av av-falta" title="${esc(causaEs(s.a.detalle))}">${nombre}: ✗ falló · ${esc(horaDe(s.a.enviado_en))}</span>`
     if (s.e === 'na') return `<span class="av av-na" title="${esc(s.det || 'Marcado como «No aplica»')}">${nombre}: no aplica</span>`
     if (s.e === 'falta') return `<span class="av av-falta" title="Ya pasó la hora y Zapia no lo ha registrado">${nombre}: ✗ no registrado</span>`
     if (s.e === 'prog') return `<span class="av av-prog">${nombre}: programado</span>`
@@ -911,7 +917,7 @@ async function calcularAlertaAvisos() {
       const st = estadoAvisoCal(c, tipo, ahora)
       if (st.e !== 'falta' && st.e !== 'fallo') continue
       if (st.e === 'fallo' && new Date(c.inicio).getTime() <= ahora) continue
-      items.push({ k: `${c.uid}|${c.inicio}|${tipo}`, tipo, motivo: st.e, nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.uid || null })
+      items.push({ k: `${c.uid}|${c.inicio}|${tipo}`, tipo, motivo: st.e, det: st.a?.detalle || '', nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.uid || null })
     }
   }
   items.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
@@ -937,6 +943,7 @@ function htmlAvisosFaltantes() {
     ${ALERTA_AV.length ? '<div class="nota" style="margin-bottom:8px">Ya pasó la hora de estos avisos y Zapia no los ha registrado en la app (el de 24 h se alerta 2 h después de su hora; el de 2 h, a 1 h de la cita). Avisa al paciente o pídele a Zapia que lo mande. Si no corresponde (p. ej. la cita se agendó con poco tiempo), marca «No aplica».</div>' +
       ALERTA_AV.map((x) => `<div class="disc" style="background:#FDECEA;border-color:#F3B7B0;border-left-color:#C0392B"><b>${esc(x.nombre)}</b> · ${esc(fechaLarga(ymdDe(x.inicio)))} ${esc(horaDe(x.inicio))}
         <br>${x.tipo === '2h' ? 'Aviso de 2 h' : 'Aviso de 24 h'}: ${x.motivo === 'fallo' ? '✗ el envío falló' : '✗ no registrado'}
+        ${x.motivo === 'fallo' ? `<br><span style="color:#8a2c20">Causa: ${esc(causaEs(x.det) || 'Zapia no registró la causa.')}</span>` : ''}
         <br><button class="btn" type="button" data-noaplicaav="${esc(x.k)}">No aplica</button></div>`).join('')
       : '<div class="vacio">No hay avisos de 24 h ni de 2 h pendientes de enviar.</div>'}`
 }
