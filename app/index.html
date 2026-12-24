@@ -700,7 +700,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.49.2', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.49.3', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1265,8 +1265,15 @@ async function pintar() {
       if (pendientesPase.porDia?.[fecha]) vis.sort((x, y) => (ACTIVAS.includes(y.estado) - ACTIVAS.includes(x.estado)) || (x.inicio < y.inicio ? -1 : 1))   // primero las que falta marcar
       const todas = [...vis, ...delCal]
       if (!pendientesPase.porDia?.[fecha]) todas.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
-      const detalle = `<div class="seccion">Detalle de las citas (${todas.length})</div>${previoDelDia(todas)}
-        ${todas.length ? `<div class="lista">${todas.map((c) => (c.es_cal ? tarjetaCal(c, true) : tarjeta(c, false, true))).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
+      // Día de pase de lista: solo las citas que faltan por marcar (las ya marcadas se ocultan; un botón las muestra)
+      const faltaMarcar = (c) => c.es_cal ? (new Date(c.fin) <= new Date() && !esRecordatorio(c.paciente)) : ACTIVAS.includes(c.estado)
+      const enPase = !!pendientesPase.porDia?.[fecha]
+      const porMarcar = enPase ? todas.filter(faltaMarcar) : todas
+      const lista = enPase && !verMarcadas ? porMarcar : todas
+      const ocultas = todas.length - porMarcar.length
+      const detalle = `<div class="seccion">${enPase ? `Citas por marcar (${porMarcar.length})` : `Detalle de las citas (${todas.length})`}</div>${previoDelDia(lista)}
+        ${enPase && ocultas ? `<div style="margin:0 0 8px"><button class="btn" type="button" data-vermarcadas="1">${verMarcadas ? 'Ocultar las ya marcadas' : `Ver también las ya marcadas (${ocultas})`}</button></div>` : ''}
+        ${lista.length ? `<div class="lista">${lista.map((c) => (c.es_cal ? tarjetaCal(c, true) : tarjeta(c, false, true))).join('')}</div>` : `<div class="vacio">No hay citas este día.</div>`}`
       const horario = `${avisoCal(bk)}${leyenda()}<div class="resumen-libre">${hd.libres} espacio${hd.libres === 1 ? '' : 's'} libre${hd.libres === 1 ? '' : 's'} de ${DUR_ESTANDAR} min</div>
         ${avisoBloqueo(fecha)}${avisoFuera(hd.fuera)}${hd.html}`
       // En un día de pase de lista primero van las citas por marcar; si no, primero el horario
@@ -1725,6 +1732,7 @@ $('contenido').addEventListener('click', (e) => {
   if (kb) { abrirCobro(kb.dataset.cob); return }
   if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
   { const tb = e.target.closest('[data-cobtab]'); if (tb) { cobTab = tb.dataset.cobtab; pintarCobros(); return } }
+  { const vm = e.target.closest('[data-vermarcadas]'); if (vm) { e.stopPropagation(); verMarcadas = !verMarcadas; pintar(); return } }
   { const rg = e.target.closest('[data-regcob]'); if (rg) { e.stopPropagation(); cobVista = rg.dataset.regcob === 'salir' ? 'cobros' : 'registro'; pintarCobros(); return } }
   { const rp = e.target.closest('[data-regper]'); if (rp) { e.stopPropagation(); regPer = { tipo: rp.dataset.regper, desde: regPer.desde, hasta: regPer.hasta }; pintarRegistroCobranza(); return } }
   { const rd = e.target.closest('[data-regdesc]'); if (rd) { e.stopPropagation(); descargarRegistro(rd.dataset.regdesc); return } }
@@ -1821,6 +1829,7 @@ $('fCta').addEventListener('submit', async (e) => {
 // Cada paciente = una cuenta (cobro con cuenta='bitacora'). Cada renglón = fecha + texto + abono (0 si fue solo un evento).
 // Un abono es un pago real con su fecha (cuenta en caja e Indicadores); un evento sin monto no crea pago. Solo recepción y doctor.
 const fechaBit = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ymd + 'T12:00:00Z')) : ''
+let verMarcadas = false   // en un día de pase de lista: mostrar también las citas ya marcadas
 let cobVista = 'cobros'   // vista de la sección Cobros: cobros | registro (Registro de cobranza)
 let regPer = { tipo: 'mes', desde: '', hasta: '' }
 let regFilas = [], regPorCobrar = []
