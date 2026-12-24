@@ -691,7 +691,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.48.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.48.1', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1354,18 +1354,31 @@ let horaDeseada = ''
 // Citas del Google Calendar del doctor (función calendar-ocupado: inicio, fin, uid y título; nada más).
 // Caché de 60 s por rango. Si falla, regresa null y la pantalla avisa que no se pudo revisar Calendar.
 const cacheCal = new Map()
+const enCursoCal = new Map()   // consultas iguales al mismo tiempo comparten una sola petición
 async function ocupadoCalendar(desde, hasta = desde) {
   const k = desde + '|' + hasta, c = cacheCal.get(k)
   if (c && Date.now() - c.en < 60000) return c.bloques
-  try {
-    const { data: { session } } = await sb.auth.getSession()
-    const r = await fetch(`https://ycsktnpfyzfrjaqqyotn.supabase.co/functions/v1/calendar-ocupado?desde=${desde}&hasta=${hasta}`,
-      { headers: { Authorization: 'Bearer ' + (session?.access_token || ''), apikey: 'sb_publishable_5h44H2c1oOfNwWO5vBGuhA_59cZwxYW' } })
-    if (!r.ok) return null
-    const bloques = (await r.json()).ocupado || []
-    cacheCal.set(k, { en: Date.now(), bloques })
-    return bloques
-  } catch { return null }
+  if (enCursoCal.has(k)) return enCursoCal.get(k)
+  const p = (async () => {
+    // Un fallo pasajero (Google ocupado, red) se reintenta una vez a los pocos segundos; sesión o permiso inválidos no se reintentan
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const { data: { session } } = await sb.auth.getSession()
+        const r = await fetch(`https://ycsktnpfyzfrjaqqyotn.supabase.co/functions/v1/calendar-ocupado?desde=${desde}&hasta=${hasta}`,
+          { headers: { Authorization: 'Bearer ' + (session?.access_token || ''), apikey: 'sb_publishable_5h44H2c1oOfNwWO5vBGuhA_59cZwxYW' } })
+        if (r.ok) {
+          const bloques = (await r.json()).ocupado || []
+          cacheCal.set(k, { en: Date.now(), bloques })
+          return bloques
+        }
+        if (r.status < 500 && r.status !== 429) return null
+      } catch { /* red: se reintenta */ }
+      if (intento === 0) await new Promise((ok) => setTimeout(ok, 3000))
+    }
+    return null
+  })().finally(() => enCursoCal.delete(k))
+  enCursoCal.set(k, p)
+  return p
 }
 /** Eventos de Calendar como "citas" de solo lectura para pintar en la agenda.
  *  Se omiten los que ya son citas de la app (mismo evento de Calendar) para no verlos dobles. */
