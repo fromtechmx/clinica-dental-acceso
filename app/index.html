@@ -340,6 +340,12 @@
   .chkfila.llego{opacity:.6}
   .chkcat{margin-top:8px;font-size:13px}.chkcat summary{cursor:pointer;color:var(--gris,#6b7b86);padding:4px 0}.chkchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chkchips .chip{border:1px solid #CCD3DE;background:#fff;color:var(--navy);border-radius:16px;padding:6px 10px;font-size:13px;cursor:pointer}
   .chkadd{display:flex;gap:6px;margin-top:8px}.chkadd input{flex:1;min-width:0}
+
+/* Solo lectura (rol admin en Cobros): se ocultan todas las acciones que escriben; la base de datos además lo impide */
+body.sololeer #fBit, body.sololeer #bCobAnular, body.sololeer #bCobGuardar, body.sololeer #bCobTicket, body.sololeer #kAgregarFila, body.sololeer #kPagar,
+body.sololeer [data-kmenos], body.sololeer [data-kmas], body.sololeer [data-kquitar], body.sololeer [data-kanupago], body.sololeer [data-kusarant], body.sololeer [data-kusarmin],
+body.sololeer [data-bittexto], body.sololeer [data-bitanular], body.sololeer [data-nuevacuenta], body.sololeer [data-nuevabit] { display: none !important }
+body.sololeer #fCob input, body.sololeer #fCob textarea, body.sololeer #fCob select { pointer-events: none }
 </style>
 </head>
 <body>
@@ -691,7 +697,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.48.1', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.49.0', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -761,6 +767,7 @@ const fechaHora = (iso) => iso ? new Intl.DateTimeFormat('es-MX', { timeZone: TZ
 
 // ---------- Estado de la app ----------
 let seccion = 'agenda', vista = 'dia', fecha = hoyClinica(), editando = null, citasCache = [], trabCache = [], pedCache = [], rolActual = null
+const soloLecturaCobros = () => rolActual === 'admin'
 const puedeCobrar = () => ['recepcion', 'doctor'].includes(rolActual)   // cobros, precios y previo: solo Liz y el doctor (también lo exige la base de datos)
 
 function toast(msg) {
@@ -1225,7 +1232,7 @@ async function pintar() {
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
   if (seccion !== 'cobros') cobVista = 'cobros'
   if (!['costos', 'indicadores'].includes(seccion)) claveCostos = ''   // la clave solo vive mientras se está en Costos o Indicadores
-  $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || ['costos', 'pendliz'].includes(seccion))
+  $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || ['costos', 'pendliz'].includes(seccion) || (seccion === 'cobros' && soloLecturaCobros()))
   $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente', cobros: '+ Nuevo cobro' }[seccion]
   $('navCerrados').classList.toggle('oculto', !['trabajos', 'insumos'].includes(seccion))
   if (seccion === 'costos') { $('navFechas').classList.add('oculto'); await pintarCostos(); return }
@@ -1864,6 +1871,7 @@ async function pintarBit() {
   }).join('') : '<div class="vacio">Aún no hay registros. Agrega el primero arriba.</div>'
 }
 $('fBit').addEventListener('submit', async (e) => {
+  if (soloLecturaCobros()) { e.preventDefault(); return }
   e.preventDefault(); $('bitError').textContent = ''
   if (bitGuardando || !bitCuenta) return
   const fecha = $('bitFecha').value, mt = $('bitMonto').value.replace(/[$,\s]/g, ''), texto = $('bitTexto').value.trim()
@@ -3725,6 +3733,7 @@ function leerCabecera() {   // pasa lo escrito en el formulario al objeto `cobro
   return ''
 }
 async function guardarCobro() {
+  if (soloLecturaCobros()) { $('kError').textContent = 'Tu usuario solo puede consultar los cobros.'; return false }
   if (cobroGuardando) return false
   const err = leerCabecera()
   if (err) { $('kError').textContent = err; return false }
@@ -3904,7 +3913,7 @@ async function entrar() {
   $('tabPlan').classList.toggle('oculto', rol === 'asistente_virtual')
   $('navCostos').classList.toggle('oculto', rol !== 'doctor'); claveCostos = ''
   await cargarBloqueos(); await cargarPlan()
-  $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor'].includes(rol))
+  $('navCobros').classList.toggle('oculto', !['recepcion', 'doctor', 'admin'].includes(rol)); document.body.classList.toggle('sololeer', rol === 'admin')
   $('vAcceso').classList.add('oculto'); $('vApp').classList.remove('oculto')
   await revisarPaseDeLista(); fecha = fechaInicial()
   pintar(); cargarPacientes(); cargarCatalogos()
