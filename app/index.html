@@ -645,7 +645,8 @@ body.sololeer #fCob input, body.sololeer #fCob textarea, body.sololeer #fCob sel
           <select id="kForma" style="width:150px;flex:none" aria-label="Forma de pago"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option></select>
           <button class="btn ok" type="button" id="kPagarBtn">Registrar pago</button></div>
         <label class="chk" style="margin-top:6px"><input type="checkbox" id="kAnt" style="width:auto"> Es anticipo</label>
-        <div class="det" id="kAntSug" style="margin-top:4px"></div></div>
+        <div class="det" id="kAntSug" style="margin-top:4px"></div>
+        <div class="det" id="kLibre" style="margin-top:6px"></div></div>
       <div class="todo"><div class="nota oculto" id="kPrevioInfo" style="margin-bottom:6px"></div><label for="kNotas">Notas</label><textarea id="kNotas" maxlength="300"></textarea></div>
     </div>
     <div class="k-barra" id="kBarra"></div>
@@ -700,7 +701,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.49.6', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.50.0', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -3035,8 +3036,12 @@ async function cargarPrecios() {
   if (preciosCache.length) return preciosCache
   const { data, error } = await sb.from('precios').select('*').eq('activo', true).order('orden')
   if (error) throw error
-  return (preciosCache = data || [])
+  preciosCache = data || []
+  // «Entrega de aparato»: concepto de monto libre (sin precio de lista); el valor se escribe en el cobro, con pago total o abono
+  if (!preciosCache.some((p) => p.concepto === CONCEPTO_LIBRE)) preciosCache.push({ id: 'libre-entrega-aparato', concepto: CONCEPTO_LIBRE, precio: 0, anticipo: null, anticipo_nota: null, grupo: 'Entrega de aparato', orden: 999, activo: true, por_validar: false, estimar: false, libre: true })
+  return preciosCache
 }
+const CONCEPTO_LIBRE = 'Entrega de aparato'
 const precioDe = (nombre) => preciosCache.find((p) => p.concepto === nombre)
 const cobroNuevo = (o = {}) => ({ id: null, folio: null, estado: 'abierto', cita_id: null, paciente: '', whatsapp: null, notas: '', descuentoTxt: '',
   conceptos: [], borrar: [], pagos: [], creado_por: null, creado_en: null, cuenta: null, minimo_visita: null, ...o })
@@ -3648,7 +3653,7 @@ function pintarCobroForm() {
   const c = cobro, anulado = c.estado === 'anulado', tt = totalesCobro(c)
   $('kLista').innerHTML = c.conceptos.length ? c.conceptos.map((x, i) => {
     const p = precioDe(x.concepto)
-    return `<div class="k-fila"><div class="k-n">${esc(x.concepto)}${p?.por_validar ? ' <span class="eti t-alerta">precio por validar</span>' : ''}${p && Math.abs(Number(p.precio) - Number(x.precio_unitario)) > 0.004 ? ` <span class="eti t-alerta">precio ajustado (lista ${esc(pesos(Number(p.precio)))})</span>` : ''}${p?.anticipo_nota ? `<div class="det" style="font-size:12px">${esc(p.anticipo_nota)}</div>` : ''}</div>
+    return `<div class="k-fila"><div class="k-n">${esc(x.concepto)}${p?.por_validar ? ' <span class="eti t-alerta">precio por validar</span>' : ''}${p?.libre ? (Number(x.precio_unitario) > 0 ? ' <span class="eti">monto libre</span>' : ' <span class="eti t-alerta">escribe el valor →</span>') : ''}${p && !p.libre && Math.abs(Number(p.precio) - Number(x.precio_unitario)) > 0.004 ? ` <span class="eti t-alerta">precio ajustado (lista ${esc(pesos(Number(p.precio)))})</span>` : ''}${p?.anticipo_nota ? `<div class="det" style="font-size:12px">${esc(p.anticipo_nota)}</div>` : ''}</div>
       <div class="k-q">${anulado ? `<b>${esc(x.cantidad)}</b>` : `<button type="button" class="btn" data-kmenos="${i}">−</button><b>${esc(x.cantidad)}</b><button type="button" class="btn" data-kmas="${i}">+</button>`}</div>
       <input class="k-p" data-kprecio="${i}" inputmode="decimal" value="${esc(x.precio_unitario)}" ${anulado ? 'disabled' : ''} aria-label="Precio unitario">
       <div class="k-i">${esc(pesos(x.cantidad * x.precio_unitario))}</div>
@@ -3671,6 +3676,9 @@ function pintarCobroForm() {
       : tt.saldo > 0.004 ? `Abono mínimo por cita: <b>${esc(pesos(Math.min(minV || tt.saldo, tt.saldo)))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarmin="1">Usar</button>` : ''
   } else
   $('kAntSug').innerHTML = parcial ? `Para cobrar hoy (anticipo donde aplica; lo demás completo): <b>${esc(pesos(tt.ant))}</b> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-kusarant="1">Usar</button>` : ''
+  const libre = c.conceptos.find((x) => x.concepto === CONCEPTO_LIBRE)
+  $('kLibre').innerHTML = libre && !anulado && Number(libre.precio_unitario) > 0 && tt.saldo > 0.004
+    ? `Entrega de aparato: <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-klibretotal="1">Pagar el total (${esc(pesos(tt.saldo))})</button> <button type="button" class="btn" style="padding:4px 8px;font-size:12px" data-klibreabono="1">Dar un abono</button>` : ''
   if (notas.length) $('kAntSug').innerHTML += `<div style="margin-top:4px">${notas.map(esc).join('<br>')}</div>`
   if (cta && faltaAnt && !$('kMonto').value) $('kAnt').checked = true
   if (!$('kMonto').value && tt.saldo > 0.004) $('kMonto').value = cta ? (faltaAnt ? r2(tt.ant - tt.pagado) : r2(Math.min(minV || tt.saldo, tt.saldo))) : parcial ? r2(tt.ant - tt.pagado) : tt.saldo
@@ -3681,7 +3689,7 @@ function pintarCobroForm() {
 }
 function pintarCuadros() {   // cuadros por tipo de tratamiento; los sugeridos por el tratamiento de la cita van primero y abiertos
   const gs = gruposDeTrat(cobro.tratamientos)
-  const caja = (p) => `<button type="button" class="k-cuadro" data-kcuadro="${esc(p.id)}"><span class="k-cant"></span><span>${esc(p.concepto)}</span><b>${esc(pesos(Number(p.precio)))}</b>${p.por_validar ? '<small>precio por validar</small>' : ''}</button>`
+  const caja = (p) => `<button type="button" class="k-cuadro" data-kcuadro="${esc(p.id)}"><span class="k-cant"></span><span>${esc(p.concepto)}</span><b>${p.libre ? 'monto libre' : esc(pesos(Number(p.precio)))}</b>${p.por_validar ? '<small>precio por validar</small>' : ''}${p.libre ? '<small>escribes el valor</small>' : ''}</button>`
   const sug = gs.size ? preciosCache.filter((p) => gs.has(p.grupo)) : []
   const grupos = [...new Set(preciosCache.map((p) => p.grupo || 'Otros'))]
   const det = (tit, lista, abierto, extra = '') => `<details class="k-grupo" ${abierto ? 'open' : ''}><summary><span>${esc(tit)}</span><span class="k-nsel"></span></summary><div class="k-cuadros">${lista.map(caja).join('')}</div></details>${extra}`
@@ -3715,6 +3723,8 @@ $('veloC').addEventListener('click', async (e) => {
   else if ((b = q('[data-kmas]'))) { const x = cobro.conceptos[Number(b.dataset.kmas)]; x.cantidad = Math.min(99, x.cantidad + 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kmenos]'))) { const x = cobro.conceptos[Number(b.dataset.kmenos)]; x.cantidad = Math.max(1, x.cantidad - 1); $('kMonto').value = ''; pintarCobroForm() }
   else if ((b = q('[data-kquitar]'))) { const [x] = cobro.conceptos.splice(Number(b.dataset.kquitar), 1); if (x.id) cobro.borrar.push(x.id); $('kMonto').value = ''; pintarCobroForm() }
+  else if ((b = q('[data-klibretotal]'))) { $('kMonto').value = r2(Math.max(totalesCobro(cobro).saldo, 0)); $('kAnt').checked = false }
+  else if ((b = q('[data-klibreabono]'))) { $('kMonto').value = ''; $('kAnt').checked = false; $('kMonto').focus() }
   else if ((b = q('[data-kusarmin]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.min(Number(cobro.minimo_visita || 0) || tt.saldo, tt.saldo)); $('kAnt').checked = false }
   else if ((b = q('[data-kusarant]'))) { const tt = totalesCobro(cobro); $('kMonto').value = r2(Math.max(tt.ant - tt.pagado, 0)); $('kAnt').checked = true }
   else if ((b = q('[data-kanupago]'))) anularPago(b.dataset.kanupago)
@@ -3799,6 +3809,7 @@ $('kPagarBtn').onclick = async () => {
   $('kError').textContent = ''
   const v = $('kMonto').value.replace(/[$,\s]/g, '')
   if (!/^\d+(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { $('kError').textContent = 'Escribe el monto del pago, por ejemplo 500 o 1250.50'; return }
+  if (cobro.conceptos.some((x) => x.concepto === CONCEPTO_LIBRE && !(Number(x.precio_unitario) > 0))) { $('kError').textContent = 'Escribe primero el valor de «Entrega de aparato» (la cifra de su renglón).'; return }
   if (!(await guardarCobro())) return
   const tt = totalesCobro(cobro), monto = Number(v)
   if (monto > tt.saldo + 0.004) { $('kError').textContent = `El pago (${pesos(monto)}) es mayor que el saldo (${pesos(tt.saldo)}).`; return }
