@@ -342,6 +342,9 @@
   .chkadd{display:flex;gap:6px;margin-top:8px}.chkadd input{flex:1;min-width:0}
 
 /* Solo lectura (rol admin en Cobros): se ocultan todas las acciones que escriben; la base de datos además lo impide */
+/* Detalle de citas: fecha grande primero, luego la hora (sin duración) */
+.cita .hora.fecha-cita{font-size:18px;line-height:1.15}
+.cita .hora.hora-cita{margin-top:3px;font-size:14px;font-weight:600}
 body.sololeer #fBit, body.sololeer #bCobAnular, body.sololeer #bCobGuardar, body.sololeer #bCobTicket, body.sololeer #kAgregarFila, body.sololeer #kPagar,
 body.sololeer [data-kmenos], body.sololeer [data-kmas], body.sololeer [data-kquitar], body.sololeer [data-kanupago], body.sololeer [data-kusarant], body.sololeer [data-kusarmin],
 body.sololeer [data-bittexto], body.sololeer [data-bitanular], body.sololeer [data-nuevacuenta], body.sololeer [data-nuevabit] { display: none !important }
@@ -697,7 +700,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.49.1', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.49.2', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1183,7 +1186,7 @@ function tarjetaCal(c, conFecha = false) {
   const sug = sugerirTrat(c.paciente)
   const tel = separarTel(c.whatsapp), porValidar = /por validar|seg[uú]n foto|tel[eé]fono anotado/i.test(c.paciente)
   return `<div class="cita" style="border-left-color:${categoria(c.tratamiento).c}">
-    <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div>${conFecha ? `<div class="dur fecha-cita">${esc(fechaMedia(ymdDe(c.inicio)))}</div>` : ''}</div>
+    ${conFecha ? `<div><div class="hora fecha-cita">${esc(fechaMedia(ymdDe(c.inicio)))}</div><div class="hora hora-cita">${esc(horaDe(c.inicio))}</div></div>` : `<div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>`}
     <div><div class="pac">${esc(c.paciente)}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin teléfono</span>'}</div></div>
     <div style="grid-column:1/-1">${filaAvisosCal(c)}</div>
@@ -1205,7 +1208,7 @@ function tarjetaCal(c, conFecha = false) {
 }
 function tarjeta(c, conAcciones = false, conFecha = false) {
   return `<div class="cita ${esc(c.estado)}" data-id="${esc(c.id)}">
-    <div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div>${conFecha ? `<div class="dur fecha-cita">${esc(fechaMedia(ymdDe(c.inicio)))}</div>` : ''}</div>
+    ${conFecha ? `<div><div class="hora fecha-cita">${esc(fechaMedia(ymdDe(c.inicio)))}</div><div class="hora hora-cita">${esc(horaDe(c.inicio))}</div></div>` : `<div><div class="hora">${esc(horaDe(c.inicio))}</div><div class="dur">${esc(c.duracion_min)} min</div></div>`}
     <div><div class="pac">${esc(c.paciente)} ${c.es_ficticia ? '<span class="eti prueba">PRUEBA</span>' : ''}</div>
       <div class="det">${esc(c.tratamiento || 'Sin tratamiento anotado')}</div>
       <div class="det">${linkWhats(c.whatsapp) || '<span>Sin WhatsApp</span>'}</div></div>
