@@ -700,7 +700,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.49.4', VERSION_FECHA = '24 dic 2026'
+const VERSION = '0.49.5', VERSION_FECHA = '24 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -908,7 +908,7 @@ async function calcularAlertaAvisos() {
     const a = estadoAvisos(c, ahora)
     for (const [tipo, st] of [['24h', a.h24], ['2h', a.h2]]) {
       if ((st.e !== 'falta' && st.e !== 'fallo') || AVC.some((x) => x.evento_id === c.id && x.tipo === tipo)) continue
-      items.push({ k: `${c.id}|${tipo}`, tipo, motivo: st.e, nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.id })
+      items.push({ k: `${c.id}|${tipo}`, tipo, motivo: st.e, tel: c.whatsapp || '', nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.id })
     }
   }
   for (const c of citasDeCalendar(bk || [], citas)) {
@@ -917,7 +917,7 @@ async function calcularAlertaAvisos() {
       const st = estadoAvisoCal(c, tipo, ahora)
       if (st.e !== 'falta' && st.e !== 'fallo') continue
       if (st.e === 'fallo' && new Date(c.inicio).getTime() <= ahora) continue
-      items.push({ k: `${c.uid}|${c.inicio}|${tipo}`, tipo, motivo: st.e, det: st.a?.detalle || '', nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.uid || null })
+      items.push({ k: `${c.uid}|${c.inicio}|${tipo}`, tipo, motivo: st.e, tel: c.whatsapp || '', det: st.a?.detalle || '', nombre: nombreDeTitulo(c.paciente), inicio: c.inicio, evento_id: c.uid || null })
     }
   }
   items.sort((x, y) => (x.inicio < y.inicio ? -1 : 1))
@@ -944,6 +944,7 @@ function htmlAvisosFaltantes() {
       ALERTA_AV.map((x) => `<div class="disc" style="background:#FDECEA;border-color:#F3B7B0;border-left-color:#C0392B"><b>${esc(x.nombre)}</b> · ${esc(fechaLarga(ymdDe(x.inicio)))} ${esc(horaDe(x.inicio))}
         <br>${x.tipo === '2h' ? 'Aviso de 2 h' : 'Aviso de 24 h'}: ${x.motivo === 'fallo' ? '✗ el envío falló' : '✗ no registrado'}
         ${x.motivo === 'fallo' ? `<br><span style="color:#8a2c20">Causa: ${esc(causaEs(x.det) || 'Zapia no registró la causa.')}</span>` : ''}
+        ${x.tel ? `<br>Número de la cita: <b>${esc((() => { const t = separarTel(x.tel); return t ? `${t.pais} ${t.num}` : x.tel })())}</b>` : '<br>Número: no hay uno registrado en la cita.'}
         <br><button class="btn" type="button" data-noaplicaav="${esc(x.k)}">No aplica</button></div>`).join('')
       : '<div class="vacio">No hay avisos de 24 h ni de 2 h pendientes de enviar.</div>'}`
 }
