@@ -691,7 +691,7 @@ const sb = createClient('https://ycsktnpfyzfrjaqqyotn.supabase.co', 'sb_publisha
 const TZ = 'America/Mexico_City'
 // Versión de la app. Cambia con cada publicación; el historial está en CHANGELOG.md (repositorio privado).
 // 0.x = piloto con datos de prueba. 1.0.0 = arranque con pacientes reales en las cuentas del doctor.
-const VERSION = '0.47.0', VERSION_FECHA = '23 dic 2026'
+const VERSION = '0.48.0', VERSION_FECHA = '23 dic 2026'
 document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `Versión ${VERSION} · ${VERSION_FECHA}` })
 const ESTADOS = { agendada:'Agendada', confirmada:'Confirmada', cancelada:'Cancelada', asistio:'Asistió', no_asistio:'No asistió' }
 const ACTIVAS = ['agendada', 'confirmada']
@@ -1223,6 +1223,7 @@ async function pintar() {
   if (rolActual === 'laboratorio') { await pintarTrabajosLab(); return }
   document.querySelectorAll('.secciones button').forEach((b) => b.classList.toggle('activa', b.dataset.seccion === seccion))
   $('subAgenda').classList.toggle('oculto', seccion !== 'agenda')
+  if (seccion !== 'cobros') cobVista = 'cobros'
   if (!['costos', 'indicadores'].includes(seccion)) claveCostos = ''   // la clave solo vive mientras se está en Costos o Indicadores
   $('bNueva').classList.toggle('oculto', rolActual === 'asistente_virtual' || ['costos', 'pendliz'].includes(seccion))
   $('bNueva').textContent = { agenda: '+ Nueva cita', trabajos: '+ Nuevo trabajo', insumos: '+ Nuevo pedido', indicadores: '+ Nueva cita', pacientes: '+ Nuevo paciente', cobros: '+ Nuevo cobro' }[seccion]
@@ -1600,11 +1601,11 @@ async function marcarCitaDeCalendar(id, estado) {
   if (estado !== 'cancelada' && !trat) { toast('Marca el tratamiento (o escribe otro)'); document.querySelector(`[data-caltrat="${id}"]`)?.scrollIntoView({ block: 'center' }); return }
   if (estado === 'no_asistio' && !confirm(`¿${c.paciente} no llegó a su cita?`)) return
   if (estado === 'cancelada' && !confirm(`¿Marcar como cancelada la cita de ${c.paciente}?`)) return
-  const { error } = await sb.from('citas').insert({
+  const { data: ins, error } = await sb.from('citas').insert({
     paciente: c.paciente, whatsapp: wa, tratamiento: trat || null, inicio: c.inicio, duracion_min: Math.min(480, Math.max(5, c.duracion_min)),
     estado, origen: 'calendar', confirmacion_inicial: 'no_aplica', calendar_event_id: c.uid + '#' + c.inicio,
     notas: 'Tomada de Google Calendar al marcar asistencia',
-  })
+  }).select('id')
   if (error) { toast(/duplicate|unique/i.test(error.message) ? 'Esa cita ya estaba marcada' : 'No se pudo guardar: ' + error.message); await revisarPaseDeLista(); pintar(); return }
   toast({ asistio: 'Guardado ✓ Asistió', no_asistio: 'Guardado ✓ No asistió', cancelada: 'Guardado ✓ Cancelada' }[estado])
   const antes = pendientesPase.porDia?.[fecha] || 0
@@ -1613,9 +1614,16 @@ async function marcarCitaDeCalendar(id, estado) {
     toast(`Listo: asistencia de ${fechaLarga(fecha)} completa`)
     fecha = fechaInicial()
   }
-  pintar()
+  await pintar()
+  if (estado === 'asistio' && ins?.[0]?.id) await ofrecerCobro(ins[0].id, c.paciente)
 }
 const fechaInicial = () => pendientesPase.dias[0] || hoyClinica()
+/** Tras marcar «Asistió» (solo recepción y doctor): ofrece abrir el cobro de esa cita. Cancelar = cobrar después con el botón «Cobrar» de la cita. */
+async function ofrecerCobro(id, nombre) {
+  if (!puedeCobrar() || !citasCache.some((x) => x.id === id) || cobPorCita.get(id)) return
+  if (!confirm(`¿Registrar ahora el cobro de ${nombre}?\n\nAceptar: abre el cobro.\nCancelar: se cobra después con el botón «Cobrar» de la cita.`)) return
+  await abrirCobroDeCita(id)
+}
 
 function avisoPase() {
   const p = pendientesPase
@@ -1642,7 +1650,8 @@ async function cambiarEstado(id, estado) {
     toast(`Listo: asistencia de ${fechaLarga(fecha)} completa`)
     fecha = fechaInicial()
   }
-  pintar()
+  await pintar()
+  if (estado === 'asistio') await ofrecerCobro(id, c?.paciente || 'este paciente')
 }
 
 // ---------- Eventos ----------
@@ -1693,6 +1702,9 @@ $('contenido').addEventListener('click', (e) => {
   if (kb) { abrirCobro(kb.dataset.cob); return }
   if (e.target.closest('[data-nuevacuenta]')) { abrirCuentaNueva(); return }
   { const tb = e.target.closest('[data-cobtab]'); if (tb) { cobTab = tb.dataset.cobtab; pintarCobros(); return } }
+  { const rg = e.target.closest('[data-regcob]'); if (rg) { e.stopPropagation(); cobVista = rg.dataset.regcob === 'salir' ? 'cobros' : 'registro'; pintarCobros(); return } }
+  { const rp = e.target.closest('[data-regper]'); if (rp) { e.stopPropagation(); regPer = { tipo: rp.dataset.regper, desde: regPer.desde, hasta: regPer.hasta }; pintarRegistroCobranza(); return } }
+  { const rd = e.target.closest('[data-regdesc]'); if (rd) { e.stopPropagation(); descargarRegistro(rd.dataset.regdesc); return } }
   if (e.target.closest('[data-nuevabit]')) { abrirBitNueva(); return }
   const bt = e.target.closest('[data-bit]')
   if (bt) { abrirBit(bt.dataset.bit); return }
@@ -1786,6 +1798,9 @@ $('fCta').addEventListener('submit', async (e) => {
 // Cada paciente = una cuenta (cobro con cuenta='bitacora'). Cada renglón = fecha + texto + abono (0 si fue solo un evento).
 // Un abono es un pago real con su fecha (cuenta en caja e Indicadores); un evento sin monto no crea pago. Solo recepción y doctor.
 const fechaBit = (ymd) => ymd ? new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ymd + 'T12:00:00Z')) : ''
+let cobVista = 'cobros'   // vista de la sección Cobros: cobros | registro (Registro de cobranza)
+let regPer = { tipo: 'mes', desde: '', hasta: '' }
+let regFilas = [], regPorCobrar = []
 let cobTab = 'trabajos'   // pestaña activa en Cobros: trabajos | brackets | consultas
 let bitCuentas = [], bitCuenta = null, bitFilas = [], bitGuardando = false
 function abrirBitNueva() {
@@ -3335,8 +3350,91 @@ async function bloqueIngresos(r, citas, filasDias, ahora, calSolo = []) {
       <div class="det" style="margin-top:8px;font-size:12px;color:var(--gris)">Suma de los conceptos de los cobros hechos en el periodo, antes de descuentos. Los cobros anulados no cuentan.</div></div>
     ${panelHistorico()}`
 }
+
+// ---------- Registro de cobranza: cada pago recibido en el periodo + saldos por cobrar (descarga CSV para Excel) ----------
+function rangoRegistro() {
+  const hoy = hoyClinica()
+  if (regPer.tipo === 'hoy') return { desde: hoy, hasta: hoy }
+  if (regPer.tipo === 'semana') return { desde: sumaDias(hoy, -6), hasta: hoy }
+  if (regPer.tipo === 'rango' && /^\d{4}-\d{2}-\d{2}$/.test(regPer.desde) && /^\d{4}-\d{2}-\d{2}$/.test(regPer.hasta) && regPer.desde <= regPer.hasta) return { desde: regPer.desde, hasta: regPer.hasta }
+  return { desde: hoy.slice(0, 8) + '01', hasta: hoy }
+}
+const csvCelda = (v) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r;]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t }
+async function pintarRegistroCobranza() {
+  const cont = $('contenido')
+  cont.innerHTML = '<div class="vacio">Cargando el registro de cobranza…</div>'
+  try {
+    const { desde, hasta } = rangoRegistro()
+    const { data: pagos, error: ePag } = await traerTodo(() => sb.from('pagos').select('id, cobro_id, monto, forma, es_anticipo, fecha, registrado_por, anulado').gte('fecha', inicioDiaUTC(desde)).lt('fecha', inicioDiaUTC(sumaDias(hasta, 1))).order('fecha').order('id'))
+    if (ePag) throw ePag
+    const vivos = pagos.filter((p) => !p.anulado), nAnul = pagos.length - vivos.length
+    const ids = [...new Set(vivos.map((p) => p.cobro_id))]
+    const cobros = new Map(), conceptos = {}
+    for (let i = 0; i < ids.length; i += 80) {
+      const lote = ids.slice(i, i + 80)
+      const [a, b] = await Promise.all([sb.from('v_cobros').select('id, folio, paciente, total, pagado, saldo, estado, cita_id, cuenta').in('id', lote), sb.from('cobro_conceptos').select('cobro_id, concepto, cantidad').in('cobro_id', lote).order('creado_en')])
+      if (a.error) throw a.error
+      if (b.error) throw b.error
+      for (const x of a.data || []) cobros.set(x.id, x)
+      for (const x of b.data || []) (conceptos[x.cobro_id] ||= []).push(x.cantidad > 1 ? `${x.concepto} ×${x.cantidad}` : x.concepto)
+    }
+    regFilas = vivos.map((p) => {
+      const k = cobros.get(p.cobro_id) || {}
+      return { fecha: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(p.fecha)), hora: horaDe(p.fecha), folio: k.folio != null ? String(k.folio).padStart(5, '0') : '', paciente: k.paciente || '',
+        conceptos: k.cuenta === 'bitacora' ? 'Abono (bitácora de brackets)' : (conceptos[p.cobro_id] || []).join(' + '), forma: FORMAS[p.forma] || p.forma, anticipo: p.es_anticipo ? 'Sí' : '',
+        monto: r2(p.monto), recibio: String(p.registrado_por || '').split('@')[0], total: k.cuenta === 'bitacora' ? null : (k.total != null ? r2(k.total) : null), saldo: k.cuenta === 'bitacora' ? null : (k.saldo != null ? r2(k.saldo) : null), estado: k.estado === 'anulado' ? 'Cobro anulado' : '' }
+    })
+    const rc = await sb.from('v_cobros').select('id, folio, paciente, whatsapp, total, pagado, saldo, creado_en, cuenta').eq('estado', 'abierto').is('cuenta', null).gt('saldo', 0.004).order('creado_en').limit(500)
+    const rb = await sb.from('v_cobros').select('id, folio, paciente, whatsapp, total, pagado, saldo, creado_en, cuenta').eq('estado', 'abierto').eq('cuenta', 'brackets').gt('saldo', 0.004).order('creado_en').limit(500)
+    if (rc.error) throw rc.error
+    if (rb.error) throw rb.error
+    const hoyMs = new Date(hoyClinica() + 'T12:00:00Z').getTime()
+    regPorCobrar = [...(rc.data || []), ...(rb.data || [])].map((k) => ({ folio: String(k.folio).padStart(5, '0'), paciente: k.paciente, tipo: k.cuenta === 'brackets' ? 'Cuenta de brackets' : 'Cobro', desde: ymdDe(k.creado_en),
+      dias: Math.max(0, Math.round((hoyMs - new Date(ymdDe(k.creado_en) + 'T12:00:00Z').getTime()) / 864e5)), total: r2(k.total), pagado: r2(k.pagado), saldo: r2(k.saldo) })).sort((x, y) => y.dias - x.dias)
+    const porForma = Object.fromEntries(Object.entries(FORMAS).map(([f, n]) => [n, r2(regFilas.filter((x) => x.forma === n).reduce((s, x) => s + x.monto, 0))]))
+    const totalPer = r2(Object.values(porForma).reduce((s, n) => s + n, 0)), deuda = r2(regPorCobrar.reduce((s, x) => s + x.saldo, 0))
+    const bot = (k, n) => `<button type="button" class="btn ${regPer.tipo === k ? 'prim' : ''}" data-regper="${k}">${n}</button>`
+    const fil = regFilas.slice().reverse()
+    cont.innerHTML = `<div style="margin:0 0 10px"><button class="btn" type="button" data-regcob="salir">← Volver a Cobros</button></div>
+      <div class="seccion">Registro de cobranza</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px">${bot('hoy', 'Hoy')}${bot('semana', 'Últimos 7 días')}${bot('mes', 'Este mes')}${bot('rango', 'Elegir fechas')}</div>
+      ${regPer.tipo === 'rango' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px;align-items:center"><input type="date" id="regDesde" value="${esc(desde)}" aria-label="Desde"> <input type="date" id="regHasta" value="${esc(hasta)}" aria-label="Hasta"> <button class="btn" type="button" id="regAplicar">Ver</button></div>` : ''}
+      <div class="nota"><b>Del ${esc(fechaMedia(desde))} al ${esc(fechaMedia(hasta))}: se cobró ${esc(pesos(totalPer))}</b> en ${regFilas.length} pago${regFilas.length === 1 ? '' : 's'}<br>
+        ${Object.entries(porForma).map(([n, v]) => `${esc(n)} ${esc(pesos(v))}`).join(' · ')}${nAnul ? `<br>${nAnul} pago${nAnul === 1 ? '' : 's'} anulado${nAnul === 1 ? '' : 's'} en el periodo (no se suman).` : ''}</div>
+      <div style="margin:8px 0"><button class="btn prim" type="button" data-regdesc="pagos"${regFilas.length ? '' : ' disabled'}>Descargar pagos (Excel/CSV)</button></div>
+      ${fil.length ? `<div class="lista">${fil.map((x) => `<div class="cita asistio"><div><div class="hora">${esc(x.folio ? '#' + x.folio : '')}</div><div class="dur">${esc(fechaMedia(x.fecha))} ${esc(x.hora)}</div></div>
+        <div><div class="pac">${esc(x.paciente)}</div><div class="det">${esc(x.conceptos || '—')} · ${esc(x.forma)}${x.anticipo ? ' · anticipo' : ''}${x.recibio ? ' · ' + esc(x.recibio) : ''}</div></div>
+        <div class="der"><b>${esc(pesos(x.monto))}</b>${x.saldo != null && x.saldo > 0.004 ? `<span class="eti t-alerta">Saldo ${esc(pesos(x.saldo))}</span>` : ''}</div></div>`).join('')}</div>` : '<div class="vacio">No hay pagos en este periodo.</div>'}
+      <div class="seccion" style="margin-top:14px">Por cobrar · saldos abiertos (${regPorCobrar.length}) · ${esc(pesos(deuda))}</div>
+      <div class="det" style="font-size:12px;color:var(--gris);margin:0 0 8px">Todos los cobros y cuentas de brackets con saldo, sin importar la fecha. Ordenados por los días que llevan abiertos.</div>
+      <div style="margin:0 0 8px"><button class="btn" type="button" data-regdesc="porcobrar"${regPorCobrar.length ? '' : ' disabled'}>Descargar por cobrar (Excel/CSV)</button></div>
+      ${regPorCobrar.length ? `<div class="lista">${regPorCobrar.map((x) => `<div class="cita agendada"><div><div class="hora">#${esc(x.folio)}</div><div class="dur">${x.dias} día${x.dias === 1 ? '' : 's'}</div></div>
+        <div><div class="pac">${esc(x.paciente)}</div><div class="det">${esc(x.tipo)} · desde ${esc(fechaMedia(x.desde))} · total ${esc(pesos(x.total))} · pagado ${esc(pesos(x.pagado))}</div></div>
+        <div class="der"><b>Saldo ${esc(pesos(x.saldo))}</b></div></div>`).join('')}</div>` : '<div class="vacio">No hay saldos pendientes.</div>'}`
+    const ap = $('regAplicar'); if (ap) ap.onclick = () => { regPer = { tipo: 'rango', desde: $('regDesde').value, hasta: $('regHasta').value }; if (!regPer.desde || !regPer.hasta || regPer.desde > regPer.hasta) { toast('Elige un periodo válido (la fecha inicial no puede ser posterior a la final)'); return } pintarRegistroCobranza() }
+  } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudo cargar el registro de cobranza: ${esc(e.message)}</div>` }
+}
+function descargarRegistro(que) {
+  const { desde, hasta } = rangoRegistro()
+  let filas, nombre
+  if (que === 'pagos') {
+    filas = [['Fecha', 'Hora', 'Folio', 'Paciente', 'Conceptos', 'Forma de pago', 'Anticipo', 'Monto', 'Recibió', 'Total del cobro', 'Saldo actual', 'Nota']].concat(
+      regFilas.map((x) => [x.fecha, x.hora, x.folio, x.paciente, x.conceptos, x.forma, x.anticipo, x.monto.toFixed(2), x.recibio, x.total == null ? '' : x.total.toFixed(2), x.saldo == null ? '' : x.saldo.toFixed(2), x.estado]))
+    filas.push(['', '', '', '', '', 'TOTAL', '', regFilas.reduce((s, x) => s + x.monto, 0).toFixed(2), '', '', '', ''])
+    nombre = `Registro-de-cobranza_${desde}_a_${hasta}.csv`
+  } else {
+    filas = [['Folio', 'Paciente', 'Tipo', 'Abierto desde', 'Días abierto', 'Total', 'Pagado', 'Saldo']].concat(regPorCobrar.map((x) => [x.folio, x.paciente, x.tipo, x.desde, x.dias, x.total.toFixed(2), x.pagado.toFixed(2), x.saldo.toFixed(2)]))
+    filas.push(['', '', '', '', 'TOTAL', '', '', regPorCobrar.reduce((s, x) => s + x.saldo, 0).toFixed(2)])
+    nombre = `Por-cobrar_${hoyClinica()}.csv`
+  }
+  const csv = '\ufeff' + filas.map((f) => f.map(csvCelda).join(',')).join('\r\n')
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  toast('Archivo descargado (ábrelo con Excel)')
+}
 async function pintarCobros() {
   const cont = $('contenido')
+  if (cobVista === 'registro') { await pintarRegistroCobranza(); return }
   cont.innerHTML = '<div class="vacio">Cargando cobros…</div>'
   try {
     await cargarPrecios()
@@ -3426,6 +3524,7 @@ async function pintarCobros() {
     const lista = bloque('Por cobrar · ' + nom, g.pc, 'No hay cobros pendientes.') + bloque('Cobrados (últimos 45 días)', g.co, 'Aún no hay cobros pagados.') + (g.an.length ? bloque('Anulados', g.an, '') : '')
     cont.innerHTML = `<div class="nota"><b>Hoy se cobró ${esc(pesos(totalHoy))}</b> · ${Object.entries(FORMAS).map(([k, v]) => `${v} ${esc(pesos(porForma[k]))}`).join(' · ')}<br>
       Por cobrar en cobros: <b>${esc(pesos(deuda))}</b> · en cuentas de brackets: <b>${esc(pesos(saldoCtas))}</b>. Los pagos no se borran: si hay un error, se anulan con su motivo.</div>` +
+      `<div style="margin:0 0 10px"><button class="btn prim" type="button" data-regcob="1">Registro de cobranza</button></div>` +
       tabs + (cobTab === 'brackets' ? bloqueCtas + bloqueBit : '') + lista
   } catch (e) { cont.innerHTML = `<div class="vacio" style="color:var(--rojo)">No se pudieron cargar los cobros: ${esc(e.message)}</div>` }
 }
